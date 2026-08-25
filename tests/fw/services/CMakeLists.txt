@@ -407,3 +407,10 @@ pbl_clar_test(test_clock_time
   SOURCES
     tests/fakes/fake_rtc.c
 )
+
+pbl_clar_test(test_analytics_native_serialization
+  SOURCES
+    fw/services/analytics/native.c
+    tests/fakes/fake_rtc.c
+  PLATFORMS asterix
+)
