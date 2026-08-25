@@ -103,9 +103,10 @@ typedef struct PBL_PACKED {
  * - 7: added heart rate;
  * - 12: added total heart rate weight;
  * - 13: added heart rate zone;
- * - 14: added Quiet Time sleep intent hint.
+ * - 14: added Quiet Time sleep intent hint;
+ * - 15: added sleep classifier diagnostics.
  */
-#define ALG_DLS_MINUTES_RECORD_VERSION 14
+#define ALG_DLS_MINUTES_RECORD_VERSION 15
 
 static_assert((ALG_DLS_MINUTES_RECORD_VERSION & (1 << 2)) > 0,
               "Android 3.10-4.0 requires bit 2 to be set");
@@ -139,7 +140,13 @@ typedef struct PBL_PACKED {
   // New fields added in version 14
   /** Quiet Time was active during this minute. */
   uint8_t sleep_intent_hint;
+
+  // New fields added in version 15
+  uint32_t sleep_score;       // Kraepelin score for this minute
+  uint16_t sleep_flags;       // KAlgSleepDiagnosticFlags
 } AlgMinuteDLSSample;
+
+static_assert(sizeof(AlgMinuteDLSSample) == 23, "Version 15 minute samples must be 23 bytes");
 
 /**
  * @brief Minute record in the circular buffer.
