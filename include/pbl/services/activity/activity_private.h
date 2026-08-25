@@ -858,6 +858,7 @@ void activity_metrics_prv_get_spo2_sample(uint8_t *percent_out, uint8_t *quality
 void activity_metrics_prv_add_median_hr_sample(PebbleHRMEvent *hrm_event, time_t now_utc,
                                                time_t now_uptime);
 
+#ifdef CONFIG_HRM
 /**
  * @brief Record a decisive worn status reported by the HRM.
  *
@@ -879,6 +880,7 @@ bool activity_metrics_prv_is_hrm_offwrist(time_t now_utc);
 
 //! True if a valid on-wrist reading arrived within ACTIVITY_HRM_OFFWRIST_STALE_SEC.
 bool activity_metrics_prv_is_hrm_worn(time_t now_utc);
+#endif
 
 /**
  * @brief Get the steps taken today.
