@@ -103,7 +103,7 @@ typedef struct PBL_PACKED {
  * - 7: added heart rate;
  * - 12: added total heart rate weight;
  * - 13: added heart rate zone;
- * - 14: added SpO2 percent and quality.
+ * - 14: added Quiet Time sleep intent hint.
  */
 #define ALG_DLS_MINUTES_RECORD_VERSION 14
 
@@ -137,10 +137,8 @@ typedef struct PBL_PACKED {
   uint8_t heart_rate_zone;
 
   // New fields added in version 14
-  /** Blood oxygen saturation (%) measured this minute, 0 if none. */
-  uint8_t spo2_percent;
-  /** SpO2 signal quality (@c HeartRateQuality value), 0 if none. */
-  uint8_t spo2_quality;
+  /** Quiet Time was active during this minute. */
+  uint8_t sleep_intent_hint;
 } AlgMinuteDLSSample;
 
 /**
