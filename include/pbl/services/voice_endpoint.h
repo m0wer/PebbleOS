@@ -29,6 +29,7 @@ typedef enum {
   VoiceEndpointSessionTypeCommand = 0x02,
   /** Natural language processing, e.g. reminders. */
   VoiceEndpointSessionTypeNLP = 0x03,
+  VoiceEndpointSessionTypeRecording = 0x04,
 
   /** Number of session types. */
   VoiceEndpointSessionTypeCount,
