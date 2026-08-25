@@ -230,6 +230,7 @@ uint32_t kalg_analyze_finish_epoch(KAlgState *state);
  * @param orientation Average orientation of the last minute.
  * @param definitely_not_worn true if the watch is definitely not worn this minute (on the
  * charger, or a recent off-wrist heart rate reading); a hard not-worn signal for sleep detection.
+ * @param definitely_worn true if a recent HRM reading confirms the watch is worn.
  * @param sleep_intent_hint true when an external signal suggests intent to sleep this minute.
  * @param resting_calories Resting calories (1/1000 kcal) burned in the last minute.
  * @param active_calories Active calories (1/1000 kcal) burned in the last minute.
@@ -239,9 +240,9 @@ uint32_t kalg_analyze_finish_epoch(KAlgState *state);
  * @param context Passed to @p sessions_cb.
  */
 void kalg_activities_update(KAlgState *state, time_t utc_now, uint16_t steps, uint16_t vmc,
-                            uint8_t orientation, bool definitely_not_worn, bool sleep_intent_hint,
-                            uint32_t resting_calories, uint32_t active_calories,
-                            uint32_t distance_mm, bool shutting_down,
+                            uint8_t orientation, bool definitely_not_worn, bool definitely_worn,
+                            bool sleep_intent_hint, uint32_t resting_calories,
+                            uint32_t active_calories, uint32_t distance_mm, bool shutting_down,
                             KAlgActivitySessionCallback sessions_cb, void *context);
 
 // ScoreValid is set only for a normally scored center minute.

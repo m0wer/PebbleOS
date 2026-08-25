@@ -859,7 +859,7 @@ void activity_metrics_prv_add_median_hr_sample(PebbleHRMEvent *hrm_event, time_t
                                                time_t now_uptime);
 
 /**
- * @brief Record the worn status reported by the HRM.
+ * @brief Record a decisive worn status reported by the HRM.
  *
  * Called on every BPM event.
  *
@@ -876,6 +876,9 @@ void activity_metrics_prv_set_hrm_worn_status(time_t now_utc, bool is_offwrist);
  * @ref ACTIVITY_HRM_OFFWRIST_STALE_SEC.
  */
 bool activity_metrics_prv_is_hrm_offwrist(time_t now_utc);
+
+//! True if a valid on-wrist reading arrived within ACTIVITY_HRM_OFFWRIST_STALE_SEC.
+bool activity_metrics_prv_is_hrm_worn(time_t now_utc);
 
 /**
  * @brief Get the steps taken today.
