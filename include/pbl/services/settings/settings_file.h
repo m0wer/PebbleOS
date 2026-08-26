@@ -323,6 +323,22 @@ typedef bool (*SettingsFileEachCallback)(SettingsFile *file, SettingsRecordInfo 
  */
 status_t settings_file_each(SettingsFile *file, SettingsFileEachCallback cb, void *context);
 
+//! Result returned by a cursor iteration callback.
+typedef enum {
+  SettingsFileEachCursorResult_ConsumedAndContinue,
+  SettingsFileEachCursorResult_ConsumedAndStop,
+  SettingsFileEachCursorResult_NotConsumedAndStop,
+} SettingsFileEachCursorResult;
+
+typedef SettingsFileEachCursorResult (*SettingsFileEachCursorCallback)(SettingsFile *file,
+                                                                       SettingsRecordInfo *info,
+                                                                       void *context);
+
+//! Iterate from a physical cursor. Zero starts at the first record.
+status_t settings_file_each_cursor(SettingsFile *file, uint32_t cursor,
+                                   SettingsFileEachCursorCallback cb, void *context,
+                                   uint32_t *next_cursor_out, bool *done_out);
+
 /**
  * @brief Callback for settings_file_rewrite().
  *
