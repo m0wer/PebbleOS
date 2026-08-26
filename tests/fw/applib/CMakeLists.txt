@@ -42,6 +42,7 @@ pbl_clar_test(test_persist
     fw/services/persist/service.c
     tests/fakes/fake_rtc.c
     tests/fixtures/resources/builtin_resources.auto.c
+  DEFINES CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
   OVERRIDES dummy_board
 )
 

@@ -7,6 +7,6 @@ pbl_clar_test(test_settings_file
     fw/applib/dict.c
     tests/fakes/fake_rtc.c
     fw/system/hexdump.c
-  DEFINES DUMA_DISABLED
+  DEFINES DUMA_DISABLED CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
   OVERRIDES dummy_board
 )
