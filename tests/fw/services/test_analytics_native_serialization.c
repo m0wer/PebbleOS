@@ -126,3 +126,29 @@ void test_analytics_native_serialization__heartbeat_serializes_metric_types(void
   cl_assert_equal_s(s_record.metric_fw_version, "v4.36.0-test");
   cl_assert_equal_s(s_record.metric_watchface_name, "Test Face");
 }
+
+static int32_t prv_read_i32_at(size_t offset) {
+  int32_t value;
+  memcpy(&value, (const uint8_t *)&s_record + offset, sizeof(value));
+  return value;
+}
+
+// Released apps parse v5 records with fixed offsets and an exact 583-byte size.
+void test_analytics_native_serialization__v5_layout_matches_released_apps(void) {
+  cl_assert_equal_i(sizeof(s_record), 583);
+
+  pbl_analytics__native_ops.set_unsigned(PBL_ANALYTICS_KEY(touch_gated_touchdown_count), 7);
+  pbl_analytics__native_ops.set_signed(PBL_ANALYTICS_KEY(battery_current_ua), -1111);
+  pbl_analytics__native_ops.set_signed(PBL_ANALYTICS_KEY(battery_current_avg_ua), -2222);
+  pbl_analytics__native_ops.set_signed(PBL_ANALYTICS_KEY(battery_current_peak_ua), 3333);
+  pbl_analytics__native_ops.set_unsigned(PBL_ANALYTICS_KEY(battery_current_sample_count), 44);
+
+  pbl_analytics__native_heartbeat();
+
+  cl_assert_equal_i(s_record.version, 5);
+  cl_assert_equal_i(prv_read_i32_at(563), 7);
+  cl_assert_equal_i(prv_read_i32_at(567), -1111);
+  cl_assert_equal_i(prv_read_i32_at(571), -2222);
+  cl_assert_equal_i(prv_read_i32_at(575), 3333);
+  cl_assert_equal_i(prv_read_i32_at(579), 44);
+}
