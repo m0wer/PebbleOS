@@ -23,6 +23,6 @@ pbl_clar_test(test_rand
 
 pbl_clar_test(test_notification_double_flick
   SOURCES
-    src/fw/kernel/notification_double_flick.c
+    fw/kernel/notification_double_flick.c
     lib/util/uuid.c
 )

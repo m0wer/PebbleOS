@@ -165,7 +165,7 @@ pbl_clar_test(test_memory_layout
 
 pbl_clar_test(test_app_cpu_watchdog
   SOURCES
-    src/fw/process_management/app_cpu_watchdog.c
+    fw/process_management/app_cpu_watchdog.c
 )
 
 pbl_clar_test(test_app_manager
