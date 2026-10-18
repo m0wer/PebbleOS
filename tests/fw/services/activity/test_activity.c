@@ -2870,10 +2870,10 @@ void test_activity__activity_sessions_persist_ongoing_sleep(void) {
   ActivityState *state = activity_private_state();
   const time_t now = rtc_get_time();
   ActivitySession session = {
-      .start_utc = now - SECONDS_PER_HOUR,
-      .length_min = 30,
-      .type = ActivitySessionType_Walk,
-      .ongoing = true,
+    .start_utc = now - PBL_SEC_PER_HOUR,
+    .length_min = 30,
+    .type = ActivitySessionType_Walk,
+    .ongoing = true,
   };
 
   state->need_activities_saved = false;
@@ -2881,7 +2881,7 @@ void test_activity__activity_sessions_persist_ongoing_sleep(void) {
   cl_assert_equal_b(false, state->need_activities_saved);
 
   session.type = ActivitySessionType_Sleep;
-  session.start_utc -= SECONDS_PER_HOUR;
+  session.start_utc -= PBL_SEC_PER_HOUR;
   state->need_activities_saved = false;
   activity_sessions_prv_add_activity_session(&session);
   cl_assert_equal_b(true, state->need_activities_saved);
@@ -2892,7 +2892,7 @@ void test_activity__activity_sessions_persist_ongoing_sleep(void) {
   cl_assert_equal_b(true, state->need_activities_saved);
 
   session.type = ActivitySessionType_RestfulSleep;
-  session.start_utc += 30 * SECONDS_PER_MINUTE;
+  session.start_utc += 30 * PBL_SEC_PER_MIN;
   state->need_activities_saved = false;
   activity_sessions_prv_add_activity_session(&session);
   cl_assert_equal_b(true, state->need_activities_saved);
@@ -2903,7 +2903,7 @@ void test_activity__activity_sessions_persist_ongoing_sleep(void) {
   cl_assert_equal_b(true, state->need_activities_saved);
 
   session.type = ActivitySessionType_Open;
-  session.start_utc += SECONDS_PER_HOUR;
+  session.start_utc += PBL_SEC_PER_HOUR;
   state->need_activities_saved = false;
   activity_sessions_prv_add_activity_session(&session);
   cl_assert_equal_b(false, state->need_activities_saved);
@@ -2918,54 +2918,54 @@ void test_activity__activity_sessions_persist_ongoing_sleep(void) {
 void test_activity__activity_sessions_restore_ongoing_sleep_checkpoints(void) {
   const time_t now = rtc_get_time();
   ActivitySession sessions[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT] = {
-      {
-          .start_utc = now - 2 * SECONDS_PER_HOUR,
-          .length_min = 90,
-          .type = ActivitySessionType_Sleep,
-          .ongoing = true,
-      },
-      {
-          .start_utc = now - SECONDS_PER_HOUR,
-          .length_min = 20,
-          .type = ActivitySessionType_RestfulSleep,
-          .ongoing = true,
-      },
-      {
-          .start_utc = now - 3 * SECONDS_PER_HOUR,
-          .length_min = 10,
-          .type = ActivitySessionType_Nap,
-          .ongoing = true,
-      },
-      {
-          .start_utc = now - 2 * SECONDS_PER_HOUR,
-          .length_min = 20,
-          .type = ActivitySessionType_RestfulNap,
-          .ongoing = true,
-      },
-      {
-          .start_utc = now - SECONDS_PER_HOUR,
-          .length_min = 30,
-          .type = ActivitySessionType_Walk,
-          .ongoing = true,
-      },
-      {
-          .start_utc = now - SECONDS_PER_HOUR,
-          .length_min = 30,
-          .type = ActivitySessionType_Run,
-          .ongoing = true,
-      },
-      {
-          .start_utc = now - SECONDS_PER_HOUR,
-          .length_min = 30,
-          .type = ActivitySessionType_Open,
-          .ongoing = true,
-      },
-      {
-          .start_utc = now - SECONDS_PER_DAY,
-          .length_min = 30,
-          .type = ActivitySessionType_Sleep,
-          .ongoing = true,
-      },
+    {
+      .start_utc = now - 2 * PBL_SEC_PER_HOUR,
+      .length_min = 90,
+      .type = ActivitySessionType_Sleep,
+      .ongoing = true,
+    },
+    {
+      .start_utc = now - PBL_SEC_PER_HOUR,
+      .length_min = 20,
+      .type = ActivitySessionType_RestfulSleep,
+      .ongoing = true,
+    },
+    {
+      .start_utc = now - 3 * PBL_SEC_PER_HOUR,
+      .length_min = 10,
+      .type = ActivitySessionType_Nap,
+      .ongoing = true,
+    },
+    {
+      .start_utc = now - 2 * PBL_SEC_PER_HOUR,
+      .length_min = 20,
+      .type = ActivitySessionType_RestfulNap,
+      .ongoing = true,
+    },
+    {
+      .start_utc = now - PBL_SEC_PER_HOUR,
+      .length_min = 30,
+      .type = ActivitySessionType_Walk,
+      .ongoing = true,
+    },
+    {
+      .start_utc = now - PBL_SEC_PER_HOUR,
+      .length_min = 30,
+      .type = ActivitySessionType_Run,
+      .ongoing = true,
+    },
+    {
+      .start_utc = now - PBL_SEC_PER_HOUR,
+      .length_min = 30,
+      .type = ActivitySessionType_Open,
+      .ongoing = true,
+    },
+    {
+      .start_utc = now - PBL_SEC_PER_DAY,
+      .length_min = 30,
+      .type = ActivitySessionType_Sleep,
+      .ongoing = true,
+    },
   };
 
   SettingsFile file;

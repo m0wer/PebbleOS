@@ -629,10 +629,10 @@ static void prv_send_minute_data(uint16_t uncertain_m, time_t sleep_start_utc, u
 }
 
 // -------------------------------------------------------------------------------------------
-static bool prv_apply_sleep_diagnostics_to_client(SharedCircularBufferClient *client,
+static bool prv_apply_sleep_diagnostics_to_client(struct pbl_shared_cbuf_client *client,
                                                   const KAlgSleepDiagnostics *diagnostics) {
-  SharedCircularBuffer *cbuf = &s_alg_state->minute_data_cbuf;
-  const uint16_t available = shared_circular_buffer_get_read_space_remaining(cbuf, client);
+  struct pbl_shared_cbuf *cbuf = &s_alg_state->minute_data_cbuf;
+  const uint16_t available = pbl_shared_cbuf_get_read_space_remaining(cbuf, client);
   if (available % sizeof(AlgMinuteRecord)) {
     PBL_LOG_WRN("Invalid minute buffer while annotating sleep diagnostics");
     return false;
@@ -654,7 +654,6 @@ static bool prv_apply_sleep_diagnostics_to_client(SharedCircularBufferClient *cl
   }
   return false;
 }
-
 
 // -------------------------------------------------------------------------------------------
 static void prv_apply_sleep_diagnostics(const KAlgSleepDiagnostics *diagnostics) {

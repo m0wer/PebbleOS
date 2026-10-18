@@ -107,21 +107,20 @@ void test_health_sleep_detail_card__render_deep_sleep(void) {
 
 void test_health_sleep_detail_card__render_nap_time(void) {
   HealthData health_data = {
-      .monthly_sleep_average = (8 * SECONDS_PER_HOUR) + (17 * SECONDS_PER_MINUTE),
-      .num_activity_sessions = 2,
-      .activity_sessions[0] =
-          {
-              .length_min = 28,
-              .type = ActivitySessionType_Nap,
-          },
-      .activity_sessions[1] =
-          {
-              .length_min = 30,
-              .type = ActivitySessionType_RestfulNap,
-          },
+    .monthly_sleep_average = (8 * PBL_SEC_PER_HOUR) + (17 * PBL_SEC_PER_MIN),
+    .num_activity_sessions = 2,
+    .activity_sessions[0] =
+        {
+          .length_min = 28,
+          .type = ActivitySessionType_Nap,
+        },
+    .activity_sessions[1] = {
+      .length_min = 30,
+      .type = ActivitySessionType_RestfulNap,
+    },
   };
 
-  cl_assert_equal_i(health_data_current_nap_get(&health_data), 28 * SECONDS_PER_MINUTE);
+  cl_assert_equal_i(health_data_current_nap_get(&health_data), 28 * PBL_SEC_PER_MIN);
   prv_create_card_and_render(&health_data);
   cl_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
 }

@@ -1359,9 +1359,9 @@ void prv_sleep_session_callback(void *context, KAlgActivityType activity_type,
       s_synth_last_deleted_parent_start_utc = start_utc;
     } else if (!ongoing) {
       cl_assert(s_num_synth_final_parent_events < MAX_SYNTH_PARENT_EVENTS);
-      s_synth_final_parent_events[s_num_synth_final_parent_events++] = (KAlgTestSleepParentEvent) {
+      s_synth_final_parent_events[s_num_synth_final_parent_events++] = (KAlgTestSleepParentEvent){
         .start_utc = start_utc,
-        .len_m = len_sec / SECONDS_PER_MINUTE,
+        .len_m = len_sec / PBL_SEC_PER_MIN,
       };
     }
   }
@@ -2113,7 +2113,7 @@ void test_kraepelin_algorithm__disabled_tracking_does_not_resume_partial_walk(vo
 
   s_kalg_state = kernel_zalloc(kalg_state_size());
   kalg_init(s_kalg_state, prv_stats_cb);
-  rtc_set_time(100 * SECONDS_PER_MINUTE);
+  rtc_set_time(100 * PBL_SEC_PER_MIN);
   s_num_captured_activity_sessions = 0;
 
   prv_feed_activity_minutes(active_minutes, ARRAY_LENGTH(active_minutes));
@@ -2124,7 +2124,7 @@ void test_kraepelin_algorithm__disabled_tracking_does_not_resume_partial_walk(vo
   s_num_captured_activity_sessions = 0;
 
   kalg_enable_activity_tracking(s_kalg_state, true);
-  const time_t resumed_walk_start = rtc_get_time() - SECONDS_PER_MINUTE;
+  const time_t resumed_walk_start = rtc_get_time() - PBL_SEC_PER_MIN;
   prv_feed_activity_minutes(active_minutes, 1);
   cl_assert_equal_i(s_num_captured_activity_sessions, 0);
 
@@ -2294,7 +2294,7 @@ static time_t s_synth_now;
 static uint16_t s_synth_diagnostic_flags;
 
 static void prv_synth_start(void) {
-  s_synth_now = SECONDS_PER_MINUTE;
+  s_synth_now = PBL_SEC_PER_MIN;
   rtc_set_time(s_synth_now);
   s_kalg_state = kernel_zalloc(kalg_state_size());
   kalg_init(s_kalg_state, prv_stats_cb);
@@ -2321,12 +2321,12 @@ static void prv_synth_minute(uint16_t vmc, uint8_t orientation, bool definitely_
   KAlgSleepDiagnostics diagnostics;
   kalg_get_sleep_diagnostics(s_kalg_state, &diagnostics);
   s_synth_diagnostic_flags |= diagnostics.flags;
-  s_synth_now += SECONDS_PER_MINUTE;
+  s_synth_now += PBL_SEC_PER_MIN;
   rtc_set_time(s_synth_now);
 }
 
 static void prv_synth_gap(int minutes) {
-  s_synth_now += minutes * SECONDS_PER_MINUTE;
+  s_synth_now += minutes * PBL_SEC_PER_MIN;
   rtc_set_time(s_synth_now);
 }
 
@@ -2346,14 +2346,14 @@ void test_kraepelin_algorithm__sleep_diagnostics_are_only_valid_for_scored_minut
   cl_assert(diagnostics.flags & KAlgSleepDiagnosticFlag_ScoreValid);
   cl_assert(diagnostics.flags & KAlgSleepDiagnosticFlag_DefinitelyNotWornInput);
   cl_assert(diagnostics.flags & KAlgSleepDiagnosticFlag_ComputedNotWorn);
-  cl_assert_equal_i(diagnostics.sample_utc, score_update_utc - (5 * SECONDS_PER_MINUTE));
+  cl_assert_equal_i(diagnostics.sample_utc, score_update_utc - (5 * PBL_SEC_PER_MIN));
   prv_synth_end();
 }
 
 static void prv_synth_sleep(int minutes, bool definitely_not_worn, bool sleep_intent_hint) {
   static const uint8_t k_orientations[] = {0x41, 0x52, 0x63, 0x74};
   for (int i = 0; i < minutes; i++) {
-    prv_synth_minute(5, k_orientations[(s_synth_now / (17 * SECONDS_PER_MINUTE)) % 4],
+    prv_synth_minute(5, k_orientations[(s_synth_now / (17 * PBL_SEC_PER_MIN)) % 4],
                      definitely_not_worn, false /*definitely_worn*/, sleep_intent_hint);
   }
 }
@@ -2653,9 +2653,9 @@ void test_kraepelin_algorithm__intent_bridge_cancels_after_90_minutes(void) {
   cl_assert_equal_i(s_num_synth_parent_deletes, 0);
   cl_assert_equal_i(s_num_synth_final_parent_events, 2);
   cl_assert_equal_i(s_synth_final_parent_events[1].start_utc -
-                    (s_synth_final_parent_events[0].start_utc +
-                     s_synth_final_parent_events[0].len_m * SECONDS_PER_MINUTE),
-                    91 * SECONDS_PER_MINUTE);
+                        (s_synth_final_parent_events[0].start_utc +
+                         s_synth_final_parent_events[0].len_m * PBL_SEC_PER_MIN),
+                    91 * PBL_SEC_PER_MIN);
   prv_synth_end();
 }
 

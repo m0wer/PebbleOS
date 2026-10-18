@@ -24,7 +24,6 @@
 #include <applib/data_logging.h>
 #include <applib/health_service.h>
 #include <clar.h>
-#include <services/activity/kraepelin/activity_algorithm_kraepelin.h>
 
 // Stubs
 
@@ -275,8 +274,8 @@ void kalg_activities_update(KAlgState *state, time_t utc_now, uint16_t steps, ui
                             KAlgActivitySessionCallback sessions_cb, void *context) {
   s_kalg_sleep_diagnostics = (KAlgSleepDiagnostics) { };
   if (s_emit_sleep_diagnostics && !shutting_down) {
-    s_kalg_sleep_diagnostics = (KAlgSleepDiagnostics) {
-      .sample_utc = utc_now - (5 * SECONDS_PER_MINUTE),
+    s_kalg_sleep_diagnostics = (KAlgSleepDiagnostics){
+      .sample_utc = utc_now - (5 * PBL_SEC_PER_MIN),
       .score = utc_now,
       .flags = KAlgSleepDiagnosticFlag_ScoreValid |
                (definitely_not_worn ? KAlgSleepDiagnosticFlag_DefinitelyNotWornInput : 0),
@@ -496,7 +495,7 @@ void test_activity_algorithm_kraepelin__sleep_diagnostics_align_to_scored_minute
   cl_assert_equal_i(s_num_dls_records, 1);
   for (int i = 0; i < ALG_MINUTES_PER_DLS_RECORD; i++) {
     const AlgMinuteDLSSample *sample = &s_dls_records[0].samples[i];
-    cl_assert_equal_i(sample->sleep_score, start_utc + ((i + 5) * SECONDS_PER_MINUTE));
+    cl_assert_equal_i(sample->sleep_score, start_utc + ((i + 5) * PBL_SEC_PER_MIN));
     cl_assert_equal_i(sample->sleep_flags, KAlgSleepDiagnosticFlag_ScoreValid |
                       KAlgSleepDiagnosticFlag_DefinitelyNotWornInput |
                       KAlgSleepDiagnosticFlag_HrmOffWristInput);
@@ -532,12 +531,12 @@ void test_activity_algorithm_kraepelin__sleep_intent_hint_tracks_completed_inter
   activity_algorithm_init(&s_sample_rate);
 
   AlgMinuteRecord record = {};
-  fake_rtc_increment_time(SECONDS_PER_MINUTE);
+  fake_rtc_increment_time(PBL_SEC_PER_MIN);
   s_dnd_active = false;
   activity_algorithm_minute_handler(rtc_get_time(), &record);
   cl_assert_equal_b(true, record.data.sleep_intent_hint);
 
-  fake_rtc_increment_time(SECONDS_PER_MINUTE);
+  fake_rtc_increment_time(PBL_SEC_PER_MIN);
   activity_algorithm_minute_handler(rtc_get_time(), &record);
   cl_assert_equal_b(false, record.data.sleep_intent_hint);
 }

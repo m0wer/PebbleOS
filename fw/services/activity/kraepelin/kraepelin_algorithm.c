@@ -1977,7 +1977,7 @@ static bool prv_cycle_is_adjacent(time_t cycle_start_utc, time_t anchor_end_utc)
   const KAlgSleepParams *params = &KALG_SLEEP_PARAMS;
   return (anchor_end_utc != KALG_START_TIME_NONE) && (cycle_start_utc >= anchor_end_utc) &&
          (cycle_start_utc <=
-          anchor_end_utc + (params->max_fragmented_sleep_gap_minutes * SECONDS_PER_MINUTE));
+          anchor_end_utc + (params->max_fragmented_sleep_gap_minutes * PBL_SEC_PER_MIN));
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1994,8 +1994,7 @@ static bool prv_cycle_is_within_intent_bridge(const KAlgSleepActivityState *stat
   return state->intent_bridge_continuity_valid &&
          (cycle_start_utc >= state->intent_bridge_end_utc) &&
          (cycle_start_utc <=
-          state->intent_bridge_end_utc +
-              (params->max_intent_bridge_gap_minutes * SECONDS_PER_MINUTE));
+          state->intent_bridge_end_utc + (params->max_intent_bridge_gap_minutes * PBL_SEC_PER_MIN));
 }
 
 // ------------------------------------------------------------------------------------------
@@ -2031,7 +2030,7 @@ static void prv_expire_intent_bridge(KAlgSleepActivityState *state, time_t sampl
   const KAlgSleepParams *params = &KALG_SLEEP_PARAMS;
   if (state->intent_bridge_start_utc == KALG_START_TIME_NONE ||
       sample_utc <= state->intent_bridge_end_utc +
-                        (params->max_intent_bridge_gap_minutes * SECONDS_PER_MINUTE)) {
+                        (params->max_intent_bridge_gap_minutes * PBL_SEC_PER_MIN)) {
     return;
   }
   if (state->current_stats.start_time == KALG_START_TIME_NONE ||
@@ -2042,7 +2041,7 @@ static void prv_expire_intent_bridge(KAlgSleepActivityState *state, time_t sampl
 
 // ------------------------------------------------------------------------------------------
 static time_t prv_pending_cycle_end(const KAlgSleepActivityState *state) {
-  return state->pending_cycle.start_utc + (state->pending_cycle.len_m * SECONDS_PER_MINUTE);
+  return state->pending_cycle.start_utc + (state->pending_cycle.len_m * PBL_SEC_PER_MIN);
 }
 
 // ------------------------------------------------------------------------------------------
@@ -2050,12 +2049,12 @@ static void prv_register_pending_cycle(KAlgState *alg_state,
                                        KAlgActivitySessionCallback sessions_cb, void *context) {
   KAlgSleepActivityState *state = &alg_state->sleep_state;
   sessions_cb(context, KAlgActivityType_Sleep, state->pending_cycle.start_utc,
-              state->pending_cycle.len_m * SECONDS_PER_MINUTE, false /*ongoing*/, false /*delete*/,
+              state->pending_cycle.len_m * PBL_SEC_PER_MIN, false /*ongoing*/, false /*delete*/,
               0 /*steps*/, 0 /*resting_calories*/, 0 /*active_calories*/, 0 /*distance_mm*/);
   for (uint8_t i = 0; i < state->pending_cycle.num_deep; i++) {
     sessions_cb(context, KAlgActivityType_RestfulSleep,
                 state->pending_cycle.start_utc + state->pending_cycle.deep_start_delta_sec[i],
-                state->pending_cycle.deep_len_m[i] * SECONDS_PER_MINUTE, false /*ongoing*/,
+                state->pending_cycle.deep_len_m[i] * PBL_SEC_PER_MIN, false /*ongoing*/,
                 false /*delete*/, 0 /*steps*/, 0 /*resting_calories*/, 0 /*active_calories*/,
                 0 /*distance_mm*/);
   }
@@ -2085,7 +2084,7 @@ static void prv_stash_pending_cycle(KAlgState *alg_state, time_t sleep_end_time,
     state->pending_cycle.deep_start_delta_sec[index] =
         deep_state->deep_start_time - state->pending_cycle.start_utc;
     state->pending_cycle.deep_len_m[index] =
-        (sleep_end_time - deep_state->deep_start_time) / SECONDS_PER_MINUTE;
+        (sleep_end_time - deep_state->deep_start_time) / PBL_SEC_PER_MIN;
   }
 }
 
@@ -2300,14 +2299,13 @@ static void prv_sleep_activity_update(KAlgState *alg_state, time_t utc_now, uint
           prv_cycle_is_within_intent_bridge(state, state->current_stats.start_time);
       if (qualifies_for_intent_bridge) {
         const time_t bridge_start_utc = state->intent_bridge_start_utc;
-        const uint16_t bridge_len_m =
-            (sleep_end_time - bridge_start_utc) / SECONDS_PER_MINUTE;
+        const uint16_t bridge_len_m = (sleep_end_time - bridge_start_utc) / PBL_SEC_PER_MIN;
         sessions_cb(context, KAlgActivityType_Sleep, bridge_start_utc,
                     state->intent_bridge_end_utc - bridge_start_utc, true /*ongoing*/,
                     true /*delete*/, 0 /*steps*/, 0 /*resting_calories*/, 0 /*active_calories*/,
                     0 /*distance_mm*/);
         sessions_cb(context, KAlgActivityType_Sleep, bridge_start_utc,
-                    bridge_len_m * SECONDS_PER_MINUTE, false /*ongoing*/, false /*delete*/,
+                    bridge_len_m * PBL_SEC_PER_MIN, false /*ongoing*/, false /*delete*/,
                     0 /*steps*/, 0 /*resting_calories*/, 0 /*active_calories*/, 0 /*distance_mm*/);
         state->summary_stats = (KAlgOngoingSleepStats) {
           .sleep_start_utc = bridge_start_utc,
@@ -2318,7 +2316,7 @@ static void prv_sleep_activity_update(KAlgState *alg_state, time_t utc_now, uint
         prv_arm_intent_bridge(state, bridge_start_utc, sleep_end_time);
       } else {
         sessions_cb(context, KAlgActivityType_Sleep, state->current_stats.start_time,
-                    session_len_m * SECONDS_PER_MINUTE, false /*ongoing*/, false /*delete*/,
+                    session_len_m * PBL_SEC_PER_MIN, false /*ongoing*/, false /*delete*/,
                     0 /*steps*/, 0 /*resting_calories*/, 0 /*active_calories*/, 0 /*distance_mm*/);
         state->summary_stats = (KAlgOngoingSleepStats) {
           .sleep_start_utc = state->current_stats.start_time,
@@ -2377,7 +2375,7 @@ static void prv_sleep_activity_update(KAlgState *alg_state, time_t utc_now, uint
         // Keep the registered parent intact while an in-range bridge candidate is pending.
         if (!prv_cycle_is_within_intent_bridge(state, state->current_stats.start_time)) {
           sessions_cb(context, KAlgActivityType_Sleep, state->current_stats.start_time,
-                      minutes_since_sleep_started * SECONDS_PER_MINUTE, true /*ongoing*/,
+                      minutes_since_sleep_started * PBL_SEC_PER_MIN, true /*ongoing*/,
                       false /*delete*/, 0 /*steps*/, 0 /*resting_calories*/, 0 /*active_calories*/,
                       0 /*distance_mm*/);
         }

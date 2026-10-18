@@ -254,7 +254,7 @@ int32_t health_data_current_nap_get(HealthData *health_data) {
   for (unsigned int i = 0; i < health_data->num_activity_sessions; i++) {
     const ActivitySession *session = &health_data->activity_sessions[i];
     if (session->type == ActivitySessionType_Nap) {
-      nap_duration += session->length_min * SECONDS_PER_MINUTE;
+      nap_duration += session->length_min * PBL_SEC_PER_MIN;
     }
   }
   return nap_duration;
