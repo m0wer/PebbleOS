@@ -16,6 +16,7 @@
 //! - `voicerecordingstart`: codec and stream metadata
 //! - `voicerecordingdata`: a base64-encoded audio chunk
 //! - `voicerecordingend`: terminal success or failure state
+//!   @{
 
 typedef struct AudioRecordingSession AudioRecordingSession;
 
