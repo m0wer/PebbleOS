@@ -89,12 +89,12 @@ become callable from user apps.
 
 Main rules:
 
-- Commit using `-s` git option, so commits have `Signed-Off-By`
-- Always indicate commit is co-authored by the current AI model
+- Never add `Signed-off-by` or `Co-authored-by` trailers (do not use `-s`)
 - Commit in small chunks, trying to preserve bisectability
 - Commit format is `area: short description`, with longer description in the
   body if necessary
-- Run `gitlint` on every commit to verify rules are followed
+- Run `gitlint --ignore CC1,UC2` on every commit to verify rules are followed
+  (CC1 requires signed-off-by, UC2 requires a two-word author name)
 
 Others:
 

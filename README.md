@@ -2,7 +2,7 @@
 
 This repository tracks the [official PebbleOS source](https://github.com/coredevices/PebbleOS)
 and carries a small patch stack for personal builds. Upstream documentation remains the best
-reference for [building](https://pebbleos-core.readthedocs.io/en/latest/development/getting_started.html)
+reference for [building](https://pebbleos.readthedocs.io/en/latest/getting_started/index.html)
 and [contributing](https://github.com/coredevices/PebbleOS/blob/main/CONTRIBUTING.md).
 
 **[Download the latest firmware release](https://github.com/m0wer/PebbleOS/releases/latest)**
@@ -44,11 +44,15 @@ product is safe. A mismatch reports both revisions, for example
 Transfer the downloaded `.pbz` file to the phone paired with the watch. In the Pebble app, enable
 **Settings > Show debug options**, open the watch in **Devices**, then choose
 **Firmware Update Debug > Sideload FW**. See the
-[firmware loading guide](docs/development/building_fw.md#loading-firmware-via-bluetooth) for other
+[firmware loading guide](docs/pbl/bundle.md) for other
 builds and ADB installation.
 
 A normal PBZ update through the app preserves watch settings and data. Factory reset, fast factory
 reset, and full-device flashing or erase operations do not.
+
+App-data backup requires both PebbleOS `v4.41.0-m0wer.1` or newer and PebbleApp `1.15.0.2`
+or newer. Older app versions may show backup controls, but this firmware rejects their requests.
+Existing sleep diagnostics and watch data retain their released formats.
 
 ## License
 
