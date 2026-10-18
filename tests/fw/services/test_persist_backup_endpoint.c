@@ -38,6 +38,7 @@ static NewTimerCallback s_timer_callback;
 static void *s_timer_context;
 static uint32_t s_inventory_generation;
 static bool s_installed;
+static bool s_backup_capability;
 static bool s_import_aborted;
 static uint32_t s_import_next_key;
 static uint32_t s_import_commit_count;
@@ -101,6 +102,11 @@ static uint32_t prv_transaction_id(void) {
 
 bool comm_session_is_system(CommSession *session) {
   return session == (CommSession *)1 || session == (CommSession *)2;
+}
+
+bool comm_session_has_capability(CommSession *session, CommSessionCapability capability) {
+  cl_assert_equal_i(capability, CommSessionWatchAppDataBackupSupport);
+  return s_backup_capability;
 }
 
 size_t comm_session_send_buffer_get_max_payload_length(const CommSession *session) {
@@ -251,6 +257,7 @@ void test_persist_backup_endpoint__initialize(void) {
   s_timer_context = NULL;
   s_inventory_generation = 1;
   s_installed = false;
+  s_backup_capability = true;
   s_import_aborted = false;
   s_import_next_key = 0;
   s_import_commit_count = 0;
@@ -271,6 +278,14 @@ void test_persist_backup_endpoint__get_info_and_bad_version(void) {
   uint8_t request[] = {1, 2, 0, 4, 0, 0, 0, 0};
   persist_backup_endpoint_protocol_msg_callback((CommSession *)1, request, sizeof(request));
   cl_assert_equal_i(prv_u16(&s_response[8]), 3);
+}
+
+void test_persist_backup_endpoint__legacy_host_cannot_open_backup(void) {
+  s_backup_capability = false;
+  prv_request((CommSession *)1, 2, 5, 0, NULL, 0);
+  cl_assert_equal_i(prv_u16(&s_response[8]), 3);
+  cl_assert_equal_p(s_confirmation_callback, NULL);
+  cl_assert_equal_i(s_import_commit_count, 0);
 }
 
 void test_persist_backup_endpoint__pending_approve_deny_and_timeout(void) {

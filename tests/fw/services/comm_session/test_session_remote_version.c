@@ -152,6 +152,7 @@ void test_session_remote_version__watch_app_data_backup_capability_layout(void) 
       .watch_app_data_backup_support = true,
   };
 
-  cl_assert_equal_i((uint32_t)capabilities.flags, 1u << 25);
+  cl_assert_equal_i((uint32_t)capabilities.flags, 1u << 27);
+  cl_assert_equal_i((uint32_t)capabilities.flags, CommSessionWatchAppDataBackupSupport);
   cl_assert_equal_i(capabilities.flags >> 32, 0);
 }

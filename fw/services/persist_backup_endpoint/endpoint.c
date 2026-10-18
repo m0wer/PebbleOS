@@ -787,6 +787,10 @@ void persist_backup_endpoint_protocol_msg_callback(CommSession *session, const u
     prv_send(session, command, request_id, transaction_id, StatusUnsupportedVersion, NULL, 0);
     return;
   }
+  if (!comm_session_has_capability(session, CommSessionWatchAppDataBackupSupport)) {
+    prv_send(session, command, request_id, transaction_id, StatusUnsupportedVersion, NULL, 0);
+    return;
+  }
   switch (command) {
     case CommandGetInfo:
       prv_handle_get_info(session, request_id, transaction_id, payload, payload_length);
