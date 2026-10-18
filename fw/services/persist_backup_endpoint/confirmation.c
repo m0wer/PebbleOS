@@ -82,9 +82,9 @@ static void prv_process_command(void *data) {
                                         dialog));
   confirmation_dialog_set_click_config_provider(dialog, prv_click_config);
   s_confirmation = (PersistBackupConfirmation){
-      .dialog = dialog,
-      .callback = command->callback,
-      .context = command->context,
+    .dialog = dialog,
+    .callback = command->callback,
+    .context = command->context,
   };
   confirmation_dialog_push(dialog, modal_manager_get_window_stack(ModalPriorityGeneric));
   i18n_free_all(command);
@@ -102,10 +102,10 @@ static void prv_enqueue(ConfirmationCommandType type, bool is_import,
     return;
   }
   *command = (ConfirmationCommand){
-      .type = type,
-      .is_import = is_import,
-      .callback = callback,
-      .context = context,
+    .type = type,
+    .is_import = is_import,
+    .callback = callback,
+    .context = context,
   };
   launcher_task_add_callback(prv_process_command, command);
 }

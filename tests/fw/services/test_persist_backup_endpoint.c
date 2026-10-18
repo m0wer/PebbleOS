@@ -2,25 +2,24 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include "clar.h"
-
-#include "pbl/services/persist_backup_endpoint.h"
-
-#include "services/persist_backup_endpoint/confirmation.h"
-#include <string.h>
-
 #include "kernel/events.h"
 #include "kernel/pbl_malloc.h"
-#include "stubs_mutex.h"
 #include "pbl/services/comm_session/session.h"
 #include "pbl/services/comm_session/session_send_buffer.h"
 #include "pbl/services/new_timer/new_timer.h"
 #include "pbl/services/persist.h"
+#include "pbl/services/persist_backup_endpoint.h"
 #include "pbl/services/system_task.h"
-#include "pbl/util/crc32.h"
-#include <pbl/drivers/rtc.h>
 #include "process_management/app_install_manager.h"
+#include "services/persist_backup_endpoint/confirmation.h"
 #include "system/status_codes.h"
+
 #include <stdlib.h>
+#include <string.h>
+
+#include <pbl/crc/crc.h>
+#include <pbl/drivers/rtc.h>
+#include <pbl/kernel/mutex.h>
 
 typedef struct PersistBackupExport {
   uint8_t cursor;
@@ -78,7 +77,7 @@ static void prv_write_u32(uint8_t *data, uint32_t value) {
 static uint32_t prv_record_crc(uint32_t crc, uint32_t key, const uint8_t *value,
                                size_t value_length) {
   uint8_t header[] = {key >> 24, key >> 16, key >> 8, key, 0, value_length};
-  return crc32(crc32(crc, header, sizeof(header)), value, value_length);
+  return pbl_crc32(pbl_crc32(crc, header, sizeof(header)), value, value_length);
 }
 
 static void prv_request(CommSession *session, uint8_t command, uint16_t request_id,

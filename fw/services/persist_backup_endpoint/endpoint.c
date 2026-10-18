@@ -1,15 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include "pbl/services/persist_backup_endpoint.h"
-
 #include "confirmation.h"
-
-#include <limits.h>
-#include <string.h>
-
-#include <pbl/drivers/rng.h>
-#include <pbl/drivers/rtc.h>
 #include "kernel/events.h"
 #include "kernel/pbl_malloc.h"
 #include "pbl/kernel/mutex.h"
@@ -17,17 +9,24 @@
 #include "pbl/services/comm_session/session_send_buffer.h"
 #include "pbl/services/new_timer/new_timer.h"
 #include "pbl/services/persist.h"
+#include "pbl/services/persist_backup_endpoint.h"
 #include "pbl/services/system_task.h"
-#include "pbl/util/crc32.h"
 #include "process_management/app_install_manager.h"
 #include "system/status_codes.h"
 
-#define PERSIST_BACKUP_ENDPOINT_ID 9001
-#define PERSIST_BACKUP_VERSION 1
-#define PERSIST_BACKUP_HEADER_SIZE 8
+#include <limits.h>
+#include <string.h>
+
+#include <pbl/crc/crc.h>
+#include <pbl/drivers/rng.h>
+#include <pbl/drivers/rtc.h>
+
+#define PERSIST_BACKUP_ENDPOINT_ID          9001
+#define PERSIST_BACKUP_VERSION              1
+#define PERSIST_BACKUP_HEADER_SIZE          8
 #define PERSIST_BACKUP_RESPONSE_HEADER_SIZE 10
-#define PERSIST_BACKUP_PROMPT_TIMEOUT_MS 30000
-#define PERSIST_BACKUP_IDLE_TIMEOUT_MS 60000
+#define PERSIST_BACKUP_PROMPT_TIMEOUT_MS    30000
+#define PERSIST_BACKUP_IDLE_TIMEOUT_MS      60000
 
 typedef enum {
   CommandGetInfo = 0x01,
@@ -246,8 +245,8 @@ static void prv_update_crc(uint32_t *crc, uint32_t key, const uint8_t *value, si
   uint8_t record_header[6];
   prv_write_u32(record_header, key);
   prv_write_u16(&record_header[4], value_length);
-  *crc = crc32(*crc, record_header, sizeof(record_header));
-  *crc = crc32(*crc, value, value_length);
+  *crc = pbl_crc32(*crc, record_header, sizeof(record_header));
+  *crc = pbl_crc32(*crc, value, value_length);
 }
 
 typedef struct {
@@ -388,13 +387,13 @@ static void prv_handle_open(CommSession *session, uint8_t command, uint16_t requ
     return;
   }
   s_state = (PersistBackupState){
-      .state = is_import ? TransactionPendingImport : TransactionPendingExport,
-      .session = session,
-      .request_id = request_id,
-      .expected_store_count = is_import ? prv_read_u32(payload) : 0,
-      .expected_import_records = is_import ? prv_read_u32(&payload[4]) : 0,
-      .expected_import_bytes = is_import ? prv_read_u32(&payload[8]) : 0,
-      .authorization_request_id = ++s_next_authorization_request_id,
+    .state = is_import ? TransactionPendingImport : TransactionPendingExport,
+    .session = session,
+    .request_id = request_id,
+    .expected_store_count = is_import ? prv_read_u32(payload) : 0,
+    .expected_import_records = is_import ? prv_read_u32(&payload[4]) : 0,
+    .expected_import_bytes = is_import ? prv_read_u32(&payload[8]) : 0,
+    .authorization_request_id = ++s_next_authorization_request_id,
   };
   if (s_state.authorization_request_id == 0) {
     s_state.authorization_request_id = ++s_next_authorization_request_id;
@@ -442,10 +441,10 @@ static void prv_handle_list(CommSession *session, uint16_t request_id, uint32_t 
     status = StatusStaleSnapshot;
   } else {
     InventoryPage page = {
-        .cursor = prv_read_u16(payload),
-        .capacity = (max_payload - PERSIST_BACKUP_RESPONSE_HEADER_SIZE - 8) / UUID_SIZE,
-        .data = &response[8],
-        .done = true,
+      .cursor = prv_read_u16(payload),
+      .capacity = (max_payload - PERSIST_BACKUP_RESPONSE_HEADER_SIZE - 8) / UUID_SIZE,
+      .data = &response[8],
+      .done = true,
     };
     if (page.capacity > UINT8_MAX) {
       page.capacity = UINT8_MAX;
@@ -493,7 +492,7 @@ static void prv_handle_open_store(CommSession *session, uint16_t request_id,
       s_state.store_done = false;
       s_state.record_count = 0;
       s_state.value_bytes = 0;
-      s_state.crc = CRC32_INIT;
+      s_state.crc = 0;
       prv_schedule_timeout(PERSIST_BACKUP_IDLE_TIMEOUT_MS);
     }
   }
@@ -540,9 +539,9 @@ static void prv_handle_read_page(CommSession *session, uint16_t request_id, uint
     result = StatusStaleSnapshot;
   } else {
     ExportPage page = {
-        .data = &response[3],
-        .remaining = max_payload - PERSIST_BACKUP_RESPONSE_HEADER_SIZE - 3,
-        .crc = s_state.crc,
+      .data = &response[3],
+      .remaining = max_payload - PERSIST_BACKUP_RESPONSE_HEADER_SIZE - 3,
+      .crc = s_state.crc,
     };
     bool done = false;
     status_t status = persist_backup_export_page(s_state.export, prv_read_u16(payload),

@@ -417,8 +417,7 @@ pbl_clar_test(test_analytics_native_serialization
 
 pbl_clar_test(test_persist_backup_endpoint
   SOURCES
-    src/fw/services/persist_backup_endpoint/endpoint.c
-    lib/util/crc32.c
+    fw/services/persist_backup_endpoint/endpoint.c
   DEFINES CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
   OVERRIDES dummy_board
 )
