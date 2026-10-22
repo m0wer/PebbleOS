@@ -2301,10 +2301,6 @@ static void prv_sleep_activity_update(KAlgState *alg_state, time_t utc_now, uint
         const time_t bridge_start_utc = state->intent_bridge_start_utc;
         const uint16_t bridge_len_m = (sleep_end_time - bridge_start_utc) / PBL_SEC_PER_MIN;
         sessions_cb(context, KAlgActivityType_Sleep, bridge_start_utc,
-                    state->intent_bridge_end_utc - bridge_start_utc, true /*ongoing*/,
-                    true /*delete*/, 0 /*steps*/, 0 /*resting_calories*/, 0 /*active_calories*/,
-                    0 /*distance_mm*/);
-        sessions_cb(context, KAlgActivityType_Sleep, bridge_start_utc,
                     bridge_len_m * PBL_SEC_PER_MIN, false /*ongoing*/, false /*delete*/,
                     0 /*steps*/, 0 /*resting_calories*/, 0 /*active_calories*/, 0 /*distance_mm*/);
         state->summary_stats = (KAlgOngoingSleepStats) {

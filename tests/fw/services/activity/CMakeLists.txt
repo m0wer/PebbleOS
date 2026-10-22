@@ -9,6 +9,7 @@ pbl_clar_test(test_activity
     fw/services/activity/activity.c
     fw/services/activity/activity_metrics.c
     fw/services/activity/activity_sessions.c
+    fw/services/activity/kraepelin/kraepelin_algorithm.c
     fw/services/activity/activity_calculators.c
     fw/services/activity/hr_util.c
     fw/shell/normal/prefs.c

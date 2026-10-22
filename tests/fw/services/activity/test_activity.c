@@ -12,6 +12,7 @@
 #include <pbl/services/activity/activity_algorithm.h>
 #include <pbl/services/activity/activity_private.h>
 #include <pbl/services/activity/kraepelin/activity_algorithm_kraepelin.h>
+#include <pbl/services/activity/kraepelin/kraepelin_algorithm.h>
 #include <pbl/services/data_logging/data_logging_service.h>
 #include <pbl/services/filesystem/pfs.h>
 #include <pbl/services/hrm/hrm_manager_private.h>
@@ -28,6 +29,7 @@
 #include <applib/health_service_private.h>
 #include <clar.h>
 #include <kernel/events.h>
+#include <kernel/pbl_malloc.h>
 #include <shell/prefs.h>
 #include <sys/stat.h>
 #include <system/passert.h>
@@ -77,6 +79,9 @@ void prv_hrm_subscription_cb(PebbleHRMEvent *hrm_event, void *context);
 void prv_minute_system_task_cb(void *data);
 
 void hrm_manager_handle_prefs_changed(void) {
+}
+
+void hrm_manager_set_activity_scene(HRMActivityScene scene) {
 }
 
 #define ASSERT_EQUAL_I(i1, i2, file, line) \
@@ -1470,6 +1475,148 @@ void test_activity__sleep_derived_metrics(void) {
 }
 
 // ---------------------------------------------------------------------------------------
+static void prv_bridge_session_cb(void *context, KAlgActivityType type, time_t start_utc,
+                                  uint32_t len_sec, bool ongoing, bool delete, uint32_t steps,
+                                  uint32_t resting_calories, uint32_t active_calories,
+                                  uint32_t distance_mm) {
+  if (type != KAlgActivityType_Sleep && type != KAlgActivityType_RestfulSleep) {
+    return;
+  }
+  ActivitySession session = {
+    .type = type == KAlgActivityType_Sleep ? ActivitySessionType_Sleep
+                                           : ActivitySessionType_RestfulSleep,
+    .start_utc = start_utc,
+    .length_min = len_sec / PBL_SEC_PER_MIN,
+    .ongoing = ongoing,
+  };
+  if (delete) {
+    activity_sessions_prv_delete_activity_session(&session);
+  } else {
+    activity_sessions_prv_add_activity_session(&session);
+  }
+}
+
+static time_t prv_bridge_minutes(KAlgState *algorithm, time_t now, int minutes, bool sleeping) {
+  static const uint8_t sleep_orientations[] = {0x41, 0x52, 0x63, 0x74};
+  static const uint8_t awake_orientations[] = {0x41, 0x62, 0x73, 0x54};
+  for (int i = 0; i < minutes; i++, now += PBL_SEC_PER_MIN) {
+    const uint8_t orientation = sleeping ? sleep_orientations[(now / (17 * PBL_SEC_PER_MIN)) % 4]
+                                         : awake_orientations[i % 4];
+    kalg_activities_update(algorithm, now, 0 /*steps*/, sleeping ? 5 : 4000, orientation,
+                           false /*definitely_not_worn*/, false /*definitely_worn*/,
+                           true /*sleep_intent_hint*/, 0, 0, 0, false /*shutting_down*/,
+                           prv_bridge_session_cb, nullptr);
+  }
+  rtc_set_time(now);
+  return now;
+}
+
+void test_activity__intent_bridge_updates_finalized_sleep_without_deleting_it(void) {
+  KAlgState *algorithm = kernel_zalloc(kalg_state_size());
+  cl_assert(kalg_init(algorithm, nullptr));
+  time_t now = rtc_get_time() + 5 * PBL_SEC_PER_HOUR;
+  now = prv_bridge_minutes(algorithm, now, 20, false);
+  now = prv_bridge_minutes(algorithm, now, 74, true);
+  now = prv_bridge_minutes(algorithm, now, 76, false);
+
+  ActivityState *state = activity_private_state();
+  cl_assert_equal_i(state->activity_sessions[0].type, ActivitySessionType_Sleep);
+  const ActivitySession parent = state->activity_sessions[0];
+  cl_assert(!parent.ongoing);
+
+  now = prv_bridge_minutes(algorithm, now, 265, true);
+  state->need_activities_saved = false;
+  state->sleep_sessions_modified = false;
+  now = prv_bridge_minutes(algorithm, now, 40, false);
+  cl_assert_equal_i(state->activity_sessions[0].start_utc, parent.start_utc);
+  cl_assert(state->activity_sessions[0].length_min > parent.length_min + 265);
+  cl_assert(!state->activity_sessions[0].ongoing);
+  cl_assert(state->need_activities_saved);
+  cl_assert(state->sleep_sessions_modified);
+
+  const uint16_t first_extension = state->activity_sessions[0].length_min;
+  now = prv_bridge_minutes(algorithm, now, 55, true);
+  now = prv_bridge_minutes(algorithm, now, 20, false);
+  cl_assert_equal_i(state->activity_sessions[0].start_utc, parent.start_utc);
+  cl_assert(state->activity_sessions[0].length_min > first_extension + 40);
+  cl_assert(!state->activity_sessions[0].ongoing);
+  unsigned parent_count = 0;
+  for (uint16_t i = 0; i < state->activity_sessions_count; i++) {
+    parent_count += state->activity_sessions[i].type == ActivitySessionType_Sleep;
+  }
+  cl_assert_equal_i(parent_count, 1);
+  kalg_deinit(algorithm);
+  kernel_free(algorithm);
+}
+
+void test_activity__finalized_sleep_extension_preserves_full_store_and_syncs(void) {
+  ActivityState *state = activity_private_state();
+  const time_t now = rtc_get_time();
+  ActivitySession parent = {
+    .start_utc = now - 3 * PBL_SEC_PER_HOUR,
+    .length_min = 60,
+    .type = ActivitySessionType_Sleep,
+  };
+  activity_sessions_prv_add_activity_session(&parent);
+  ActivitySession restful = {
+    .start_utc = parent.start_utc + 10 * PBL_SEC_PER_MIN,
+    .length_min = 20,
+    .type = ActivitySessionType_RestfulSleep,
+  };
+  activity_sessions_prv_add_activity_session(&restful);
+  for (unsigned i = 2; i < ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT; i++) {
+    ActivitySession walk = {
+      .start_utc = now - (i + 1) * PBL_SEC_PER_MIN,
+      .length_min = 1,
+      .type = ActivitySessionType_Walk,
+    };
+    activity_sessions_prv_add_activity_session(&walk);
+  }
+  cl_assert_equal_i(state->activity_sessions_count, ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT);
+  ActivitySession expected[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT];
+  memcpy(expected, state->activity_sessions, sizeof(expected));
+  state->logged_sleep_activity_exit_at_utc = parent.start_utc + parent.length_min * PBL_SEC_PER_MIN;
+  state->logged_restful_sleep_activity_exit_at_utc = now;
+  state->logged_step_activity_exit_at_utc = now;
+
+  for (unsigned length = 120; length <= 150; length += 30) {
+    parent.length_min = length;
+    state->need_activities_saved = false;
+    state->sleep_sessions_modified = false;
+    activity_sessions_prv_add_activity_session(&parent);
+    expected[0] = parent;
+    cl_assert_equal_i(state->activity_sessions_count, ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT);
+    cl_assert_equal_m(state->activity_sessions, expected, sizeof(expected));
+    cl_assert(state->need_activities_saved);
+    cl_assert(state->sleep_sessions_modified);
+  }
+
+  prv_reset_captured_dls_data();
+  s_test_alg_state.last_sleep_utc = now;
+  activity_sessions_prv_minute_handler(now);
+  cl_assert_equal_i(state->sleep_data.cur_state, ActivitySleepStateAwake);
+  cl_assert_equal_i(s_num_dls_activity_records, 1);
+  cl_assert_equal_i(s_dls_activity_records[0].activity, ActivitySessionType_Sleep);
+  cl_assert_equal_i(s_dls_activity_records[0].start_utc, parent.start_utc);
+  cl_assert_equal_i(s_dls_activity_records[0].elapsed_sec, parent.length_min * PBL_SEC_PER_MIN);
+  cl_assert_equal_i(state->logged_sleep_activity_exit_at_utc,
+                    parent.start_utc + parent.length_min * PBL_SEC_PER_MIN);
+  activity_sessions_prv_minute_handler(now);
+  cl_assert_equal_i(s_num_dls_activity_records, 1);
+
+  SettingsFile *file = activity_private_settings_open();
+  cl_assert(file != nullptr);
+  const ActivitySettingsKey key = ActivitySettingsKeyStoredActivities;
+  cl_assert_equal_i(settings_file_set(file, &key, sizeof(key), state->activity_sessions,
+                                      sizeof(state->activity_sessions)),
+                    S_SUCCESS);
+  activity_private_settings_close(file);
+  prv_activity_init_and_set_enabled(true);
+  state = activity_private_state();
+  cl_assert_equal_i(state->activity_sessions_count, ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT);
+  cl_assert_equal_m(state->activity_sessions, expected, sizeof(expected));
+}
+
 // A sleep state restored without its sleep session (lost across a reboot) must not stick
 void test_activity__sleep_state_without_session(void) {
   int32_t value;

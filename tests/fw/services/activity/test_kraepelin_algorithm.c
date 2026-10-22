@@ -2589,8 +2589,8 @@ void test_kraepelin_algorithm__intent_bridge_merges_three_long_cycles(void) {
   prv_synth_sleep(265, false /*definitely_not_worn*/, true /*sleep_intent_hint*/);
   prv_synth_intent_motion(40);
   cl_assert_equal_i(prv_synth_container_count(), 1);
-  cl_assert_equal_i(s_num_synth_parent_deletes, 1);
-  cl_assert_equal_i(s_synth_last_deleted_parent_start_utc, first_parent.start_utc);
+  cl_assert_equal_i(s_num_synth_parent_deletes, 0);
+  cl_assert_equal_i(s_synth_last_deleted_parent_start_utc, 0);
   cl_assert_equal_i(s_num_synth_final_parent_events, 2);
   cl_assert_equal_i(s_synth_final_parent_events[1].start_utc, first_parent.start_utc);
 
@@ -2598,8 +2598,8 @@ void test_kraepelin_algorithm__intent_bridge_merges_three_long_cycles(void) {
   prv_synth_intent_motion(20);
 
   cl_assert_equal_i(prv_synth_container_count(), 1);
-  cl_assert_equal_i(s_num_synth_parent_deletes, 2);
-  cl_assert_equal_i(s_synth_last_deleted_parent_start_utc, first_parent.start_utc);
+  cl_assert_equal_i(s_num_synth_parent_deletes, 0);
+  cl_assert_equal_i(s_synth_last_deleted_parent_start_utc, 0);
   cl_assert_equal_i(s_num_synth_final_parent_events, 3);
   cl_assert_equal_i(s_synth_final_parent_events[2].start_utc, first_parent.start_utc);
   cl_assert(s_synth_final_parent_events[2].len_m >
