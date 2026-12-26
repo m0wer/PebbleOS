@@ -115,6 +115,8 @@ static int prv_open(struct pbl_settings_file *file, const char *name, uint32_t f
     file->max_space_total = actual_size;
   }
 
+  // Repairing the file compacts it, which sizes the new one from these
+  compute_stats(file);
   ret = bootup_check(file);
   if (ret < 0) {
     PBL_LOG_ERR(

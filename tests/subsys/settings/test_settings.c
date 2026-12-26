@@ -3,6 +3,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <pbl/fs/fs.h>
@@ -1161,4 +1162,43 @@ void test_settings__open_existing_keeps_damaged_files(void) {
     }
     cl_must_pass(pbl_fs_unlink(name));
   }
+}
+
+// The space in use is not known yet when opening repairs the file
+void test_settings__interrupted_write_in_grown_file(void) {
+  const char *name = "/test_interrupted_grown";
+  struct pbl_settings_file file;
+  uint8_t val[200];
+  memset(val, 7, sizeof(val));
+  cl_must_pass(pbl_settings_open_growable(&file, name, 1024 * 1024, 4096));
+  for (uint32_t key = 0; key < 100; key++) {
+    cl_must_pass(pbl_settings_set(&file, &key, sizeof(key), val, sizeof(val)));
+  }
+  pbl_settings_close(&file);
+
+  struct pbl_fs_file fs_file;
+  cl_must_pass(pbl_fs_open(&fs_file, name, PBL_FS_O_READ));
+  const int size = pbl_fs_size(&fs_file);
+  uint8_t *data = malloc(size);
+  cl_assert_equal_i(pbl_fs_read(&fs_file, data, size), size);
+  pbl_fs_close(&fs_file);
+  const size_t record_len = sizeof(struct pbl_settings_record_hdr) + 4 + sizeof(val);
+  const size_t pos = sizeof(struct pbl_settings_file_hdr) + (99 * record_len);
+  struct pbl_settings_record_hdr hdr;
+  memcpy(&hdr, &data[pos], sizeof(hdr));
+  hdr.flags |= SETTINGS_FLAG_WRITE_COMPLETE;
+  memcpy(&data[pos], &hdr, sizeof(hdr));
+  cl_must_pass(pbl_fs_unlink(name));
+  cl_must_pass(fake_pfs_create(&fs_file, name, size));
+  cl_assert_equal_i(pbl_fs_write(&fs_file, data, size), size);
+  pbl_fs_close(&fs_file);
+  free(data);
+
+  cl_must_pass(pbl_settings_open_growable(&file, name, 1024 * 1024, 4096));
+  for (uint32_t key = 0; key < 99; key++) {
+    uint8_t out[200] = {};
+    cl_must_pass(pbl_settings_get(&file, &key, sizeof(key), out, sizeof(out)));
+    cl_assert_equal_m(out, val, sizeof(val));
+  }
+  pbl_settings_close(&file);
 }
