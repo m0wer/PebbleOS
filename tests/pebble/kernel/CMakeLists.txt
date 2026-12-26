@@ -24,3 +24,9 @@ pbl_clar_test(test_remote_input
 pbl_clar_test(test_rand
   MODULES rand
 )
+
+pbl_clar_test(test_notification_double_flick
+  SOURCES
+    pebble/kernel/notification_double_flick.c
+    lib/util/uuid.c
+)

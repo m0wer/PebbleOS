@@ -90,5 +90,12 @@ int accel_session_set_samples_per_update(AccelServiceState *session, uint32_t sa
   return 0;
 }
 
+static bool s_motion_backlight_enabled;
+
 void accel_manager_set_motion_backlight_enabled(bool enabled) {
+  s_motion_backlight_enabled = enabled;
+}
+
+bool fake_accel_manager_get_motion_backlight_enabled(void) {
+  return s_motion_backlight_enabled;
 }

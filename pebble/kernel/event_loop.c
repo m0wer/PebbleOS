@@ -26,6 +26,7 @@
 #include <kernel/input_buttons.h>
 #include <kernel/kernel_applib_state.h>
 #include <kernel/low_power.h>
+#include <kernel/notification_double_flick.h>
 #include <kernel/panic.h>
 #include <kernel/ui/modals/modal_manager.h>
 #include <kernel/util/factory_reset.h>
@@ -292,6 +293,9 @@ static PBL_NOINLINE void prv_minimal_event_handler(PebbleEvent *e) {
           light_enable_interaction();
         }
       }
+#if !defined(CONFIG_RECOVERY_FW) && !defined(CONFIG_SHELL_SDK)
+      notification_double_flick_handle_shake(e);
+#endif
       return;
 
 #ifdef CONFIG_TOUCH

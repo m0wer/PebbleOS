@@ -272,6 +272,20 @@ bool graphics_release_frame_buffer(GContext *ctx, GBitmap *buffer) {
 extern NotificationWindowData s_notification_window_data;
 extern bool s_in_use;
 
+static TimelineItemAction *s_dismiss_action;
+static const TimelineItem *s_invoked_item;
+static const TimelineItemAction *s_invoked_action;
+
+TimelineItemAction *timeline_item_find_dismiss_action(const TimelineItem *item) {
+  return s_dismiss_action;
+}
+
+void timeline_invoke_action(const TimelineItem *item, const TimelineItemAction *action,
+                            const AttributeList *attributes) {
+  s_invoked_item = item;
+  s_invoked_action = action;
+}
+
 void test_notification_window__initialize(void) {
   fake_app_state_init();
   fake_app_timer_init();
@@ -287,6 +301,9 @@ void test_notification_window__initialize(void) {
   // test (e.g. big_bold setting LargeBold mode) would prevent re-initialization and leave
   // both the status-bar mode and swap-layer frame stale.
   s_in_use = false;
+  s_dismiss_action = nullptr;
+  s_invoked_item = nullptr;
+  s_invoked_action = nullptr;
 }
 
 void test_notification_window__cleanup(void) {
@@ -1382,4 +1399,32 @@ void test_notification_window__huge_paging(void) {
   };
   prv_prepare_canvas_and_render_notification_windows(2 /* num_down_scrolls */);
   FAKE_GRAPHICS_CONTEXT_CHECK_DEST_BITMAP_FILE();
+}
+
+void test_notification_window__dismiss_current_modal_notification_requires_dismiss_action(void) {
+  cl_assert(!notification_window_dismiss_current_modal_notification());
+
+  notification_window_init(false /* is_modal */);
+  s_notification_window_data.is_modal = true;
+  cl_assert(!notification_window_dismiss_current_modal_notification());
+
+  Uuid id = UUID_INVALID;
+  notifications_presented_list_add(&id, NotificationMobile);
+  notifications_presented_list_set_current(&id);
+  window_set_on_screen(&s_notification_window_data.window, true, true);
+  swap_layer_reload_data(&s_notification_window_data.swap_layer);
+  cl_assert(!notification_window_dismiss_current_modal_notification());
+  cl_assert(s_invoked_action == nullptr);
+
+  TimelineItemAction dismiss_action = {};
+  s_dismiss_action = &dismiss_action;
+  const Uuid expected_id = UuidMake(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+  s_test_data.statics.timeline_item.header.id = expected_id;
+  Uuid actual_id = UUID_INVALID;
+  cl_assert(notification_window_get_current_modal_dismissible_notification_id(&actual_id));
+  cl_assert(uuid_equal(&expected_id, &actual_id));
+
+  cl_assert(notification_window_dismiss_current_modal_notification());
+  cl_assert(s_invoked_item == &s_test_data.statics.timeline_item);
+  cl_assert(s_invoked_action == &dismiss_action);
 }

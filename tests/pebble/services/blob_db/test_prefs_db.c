@@ -16,6 +16,7 @@
 
 // Fakes
 ////////////////////////////////////////////////////////////////
+#include <fake_accel_service.h>
 #include <fake_kernel_services_notifications.h>
 #include <fake_pfs.h>
 #include <fake_spi_flash.h>
@@ -246,4 +247,22 @@ void test_prefs_db__activity_summary_minute_from_phone(void) {
   const uint8_t wrong_len = 0;
   cl_assert(prefs_db_insert((uint8_t *)"activitySummaryMinute", strlen("activitySummaryMinute"),
                             &wrong_len, sizeof(wrong_len)) < 0);
+}
+
+void test_prefs_db__double_flick_dismiss_from_phone_keeps_shakes_subscribed(void) {
+  cl_assert(!shell_prefs_get_double_flick_dismiss_notification_enabled());
+  backlight_set_motion_enabled(false);
+  cl_assert(!fake_accel_manager_get_motion_backlight_enabled());
+
+  const bool on = true;
+  prv_insert_from_phone("doubleFlickDismissNotification", &on, sizeof(on));
+  cl_assert(shell_prefs_get_double_flick_dismiss_notification_enabled());
+  cl_assert(fake_accel_manager_get_motion_backlight_enabled());
+
+  backlight_set_motion_enabled(true);
+  backlight_set_motion_enabled(false);
+  cl_assert(fake_accel_manager_get_motion_backlight_enabled());
+
+  shell_prefs_set_double_flick_dismiss_notification_enabled(false);
+  cl_assert(!fake_accel_manager_get_motion_backlight_enabled());
 }

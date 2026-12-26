@@ -20,6 +20,7 @@
 #include <applib/ui/ui.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/alerts_private.h>
+#include <shell/prefs.h>
 
 // Offset between vibe intensity menu item index and vibe intensity enum values
 #define INTENSITY_ROW_OFFSET 1
@@ -40,6 +41,7 @@ enum NotificationsItem {
   NotificationsItemBacklight,
   NotificationsItemGroupBySender,
   NotificationsItemStatusBarStyle,
+  NotificationsItemDoubleFlickDismiss,
   NotificationsItem_Count,
 };
 
@@ -395,6 +397,13 @@ static void prv_draw_row_cb(SettingsCallbacks *context, GContext *ctx, const Lay
       subtitle = s_status_bar_style_labels[prv_status_bar_style_get_selection_index()];
       break;
     }
+    case NotificationsItemDoubleFlickDismiss: {
+      /// Settings->Notifications toggle for dismissing a notification by flicking the wrist twice
+      title = pbl_i18n_noop("Flick to Dismiss");
+      subtitle = shell_prefs_get_double_flick_dismiss_notification_enabled() ? pbl_i18n_noop("On")
+                                                                             : pbl_i18n_noop("Off");
+      break;
+    }
     default:
       pbl_panic();
   }
@@ -440,6 +449,10 @@ static void prv_select_click_cb(SettingsCallbacks *context, uint16_t row) {
       break;
     case NotificationsItemStatusBarStyle:
       prv_status_bar_style_menu_push(data);
+      break;
+    case NotificationsItemDoubleFlickDismiss:
+      shell_prefs_set_double_flick_dismiss_notification_enabled(
+          !shell_prefs_get_double_flick_dismiss_notification_enabled());
       break;
     default:
       pbl_panic();

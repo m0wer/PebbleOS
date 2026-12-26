@@ -108,6 +108,9 @@ static uint16_t s_backlight_color_sunset_minute = BACKLIGHT_COLOR_DEFAULT_SUNSET
 #define PREF_KEY_BACKLIGHT_MOTION "lightMotion"
 static bool s_backlight_motion_enabled = true;
 
+#define PREF_KEY_DOUBLE_FLICK_DISMISS_NOTIFICATION "doubleFlickDismissNotification"
+static bool s_double_flick_dismiss_notification_enabled = false;
+
 #define PREF_KEY_BACKLIGHT_TOUCH "lightTouch"
 static uint8_t s_backlight_touch_wake = BacklightTouchWake_DoubleTap;
 
@@ -520,9 +523,21 @@ static bool prv_set_s_backlight_color_sunset_minute(uint16_t *minute) {
 }
 #endif
 
+//! The kernel's shake subscription serves both the motion backlight and the double flick.
+static void prv_update_shake_subscription(void) {
+  accel_manager_set_motion_backlight_enabled(s_backlight_motion_enabled ||
+                                             s_double_flick_dismiss_notification_enabled);
+}
+
 static bool prv_set_s_backlight_motion_enabled(bool *enabled) {
   s_backlight_motion_enabled = *enabled;
-  accel_manager_set_motion_backlight_enabled(*enabled);
+  prv_update_shake_subscription();
+  return true;
+}
+
+static bool prv_set_s_double_flick_dismiss_notification_enabled(bool *enabled) {
+  s_double_flick_dismiss_notification_enabled = *enabled;
+  prv_update_shake_subscription();
   return true;
 }
 
@@ -1301,8 +1316,8 @@ void shell_prefs_init(void) {
   accel_manager_update_sensitivity(s_motion_sensitivity);
 #endif
 
-  // Subscribe to shake events for motion backlight only if the setting is enabled
-  accel_manager_set_motion_backlight_enabled(s_backlight_motion_enabled);
+  // Subscribe to shake events only if a setting needs them
+  prv_update_shake_subscription();
 
   // Enable touch sensor for touch backlight only if the setting is not Off
 #ifdef CONFIG_TOUCH
@@ -1670,6 +1685,14 @@ bool backlight_is_motion_enabled(void) {
 
 void backlight_set_motion_enabled(bool enable) {
   prv_pref_set(PREF_KEY_BACKLIGHT_MOTION, &enable, sizeof(enable));
+}
+
+bool shell_prefs_get_double_flick_dismiss_notification_enabled(void) {
+  return s_double_flick_dismiss_notification_enabled;
+}
+
+void shell_prefs_set_double_flick_dismiss_notification_enabled(bool enable) {
+  prv_pref_set(PREF_KEY_DOUBLE_FLICK_DISMISS_NOTIFICATION, &enable, sizeof(enable));
 }
 
 BacklightTouchWake backlight_get_touch_wake(void) {
