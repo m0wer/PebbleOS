@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2025 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include "../battery_current_stats.h"
 #include "../battery_state_store.h"
 
 #include <math.h>
@@ -251,6 +252,7 @@ static void prv_update_state(void *force_update) {
 
   s_last_voltage_mv = constants.voltage_mv;
   s_last_temp_mc = constants.temp_mc;
+  battery_current_stats_add(constants.current_ua);
 
   now = pbl_uptime_ticks();
   delta = (now - prv_ref_time) / PBL_TICK_HZ;
@@ -419,6 +421,7 @@ void battery_state_init(void) {
 #endif
 
   prv_ref_time = pbl_uptime_ticks();
+  battery_current_stats_add(constants.current_ua);
 
   s_last_soc_cpct = (uint32_t)(pct * 100.0f);
   prv_track_soc_min();

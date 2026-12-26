@@ -156,3 +156,11 @@ PBL_ANALYTICS_METRIC_DEFINE_UNSIGNED(display_flush_time_ms)
 // Time the touch controller spent in active scan, estimated from the wake
 // window following each interrupt.
 PBL_ANALYTICS_METRIC_DEFINE_UNSIGNED(touch_driver_awake_time_ms)
+// Appended in record version 6. Measured battery current in microamps, positive
+// while discharging: the latest sample, then the average, the maximum (heaviest
+// drain) and the number of samples since the previous heartbeat. 0 on platforms
+// without a current source.
+PBL_ANALYTICS_METRIC_DEFINE_SIGNED(battery_current_ua)
+PBL_ANALYTICS_METRIC_DEFINE_SIGNED(battery_current_avg_ua)
+PBL_ANALYTICS_METRIC_DEFINE_SIGNED(battery_current_peak_ua)
+PBL_ANALYTICS_METRIC_DEFINE_UNSIGNED(battery_current_sample_count)

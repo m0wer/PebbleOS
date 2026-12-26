@@ -26,7 +26,7 @@ PBL_LOG_MODULE_DEFINE(analytics, CONFIG_ANALYTICS_LOG_LEVEL);
 PBL_ITERABLE_SECTION_DECLARE(const struct pbl_analytics_collector, analytics);
 PBL_ITERABLE_SECTION_DECLARE(const struct pbl_analytics_storage, analytics_st);
 
-#define HEARTBEAT_RECORD_VERSION 3
+#define HEARTBEAT_RECORD_VERSION 6
 
 /* Heartbeat record, packed */
 struct PBL_PACKED native_heartbeat_record {
