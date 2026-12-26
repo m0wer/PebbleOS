@@ -214,6 +214,67 @@ static bool deleted(struct pbl_settings_record_hdr *hdr) {
   return hdr->val_len == 0;
 }
 
+static int prv_read_at(struct pbl_fs_file *file, int pos, void *data, int len) {
+  if (pos + len > pbl_fs_size(file)) {
+    return -EBADMSG;
+  }
+  int ret = pbl_fs_seek(file, pos, PBL_FS_SEEK_SET);
+  if (ret < 0) {
+    return ret;
+  }
+  ret = pbl_fs_read(file, data, len);
+  if (ret < 0) {
+    return ret;
+  }
+  return (ret == len) ? 0 : -EIO;
+}
+
+// The iterator removes a file it can't read, so this can't use it
+static int prv_check_intact(struct pbl_fs_file *file) {
+  struct pbl_settings_file_hdr file_hdr;
+  int ret = prv_read_at(file, 0, &file_hdr, sizeof(file_hdr));
+  if (ret < 0) {
+    return ret;
+  }
+  if ((memcmp(&file_hdr.magic, SETTINGS_FILE_MAGIC, sizeof(file_hdr.magic)) != 0) ||
+      (file_hdr.version > SETTINGS_FILE_VERSION)) {
+    return -EBADMSG;
+  }
+
+  int pos = sizeof(file_hdr);
+  while (true) {
+    struct pbl_settings_raw_iter iter;
+    ret = prv_read_at(file, pos, &iter.hdr, sizeof(iter.hdr));
+    if (ret < 0) {
+      return ret;
+    }
+    if (pbl_settings__raw_iter_end(&iter)) {
+      return 0;
+    }
+    if (partially_written(&iter.hdr) || partially_overwritten(&iter.hdr)) {
+      return -EBADMSG;
+    }
+    pos += record_size(&iter.hdr);
+  }
+}
+
+int pbl_settings_open_existing(struct pbl_settings_file *file, const char *name, int max_used_space,
+                               int initial_alloc_size) {
+  PBL_ASSERTN(initial_alloc_size > 0);
+  struct pbl_fs_file fs_file;
+  int ret = pbl_fs_open(&fs_file, name, PBL_FS_O_READ);
+  if (ret < 0) {
+    return ret;
+  }
+  ret = prv_check_intact(&fs_file);
+  pbl_fs_close(&fs_file);
+  if (ret < 0) {
+    return ret;
+  }
+  return prv_open(file, name, PBL_FS_O_RDWR, max_used_space, initial_alloc_size,
+                  initial_alloc_size);
+}
+
 static void compute_stats(struct pbl_settings_file *file) {
   file->dead_space = 0;
   file->used_space = 0;
@@ -680,12 +741,17 @@ void pbl_settings_read_val(struct pbl_settings_file *file, void *val, size_t val
   pbl_settings__raw_iter_set_current_record_pos(&file->iter, file->cur_record_pos);
   pbl_settings__raw_iter_read_val(&file->iter, val, val_len);
 }
-void pbl_settings_each(struct pbl_settings_file *file, pbl_settings_each_cb_t cb, void *context) {
+void pbl_settings_each_cursor(struct pbl_settings_file *file, int *cursor,
+                              pbl_settings_each_cursor_cb_t cb, void *context) {
   // Cannot set keys while iterating
   PBL_ASSERTN(file->cur_record_pos == 0);
   struct pbl_settings_record info;
-  for (pbl_settings__raw_iter_begin(&file->iter); !pbl_settings__raw_iter_end(&file->iter);
-       pbl_settings__raw_iter_next(&file->iter)) {
+  if (*cursor == 0) {
+    pbl_settings__raw_iter_begin(&file->iter);
+  } else {
+    pbl_settings__raw_iter_set_current_record_pos(&file->iter, *cursor);
+  }
+  for (; !pbl_settings__raw_iter_end(&file->iter); pbl_settings__raw_iter_next(&file->iter)) {
     if (overwritten(&file->iter.hdr) || deleted(&file->iter.hdr)) {
       continue;
     }
@@ -696,14 +762,42 @@ void pbl_settings_each(struct pbl_settings_file *file, pbl_settings_each_cb_t cb
       .dirty = !flag_is_set(&file->iter.hdr, SETTINGS_FLAG_SYNCED),
     };
     file->cur_record_pos = pbl_settings__raw_iter_get_current_record_pos(&file->iter);
-    // if the callback returns false, stop iterating.
-    if (!cb(file, &info, context)) {
-      break;
+    const enum pbl_settings_cursor_result result = cb(file, &info, context);
+    if (result == PBL_SETTINGS_CURSOR_STOP_KEEP) {
+      *cursor = file->cur_record_pos;
+      file->cur_record_pos = 0;
+      return;
     }
     pbl_settings__raw_iter_set_current_record_pos(&file->iter, file->cur_record_pos);
+    if (result == PBL_SETTINGS_CURSOR_STOP) {
+      pbl_settings__raw_iter_next(&file->iter);
+      break;
+    }
   }
 
+  *cursor = pbl_settings__raw_iter_end(&file->iter)
+                ? 0
+                : pbl_settings__raw_iter_get_current_record_pos(&file->iter);
   file->cur_record_pos = 0;
+}
+
+typedef struct {
+  pbl_settings_each_cb_t cb;
+  void *context;
+} EachContext;
+
+static enum pbl_settings_cursor_result prv_each_cb(struct pbl_settings_file *file,
+                                                   struct pbl_settings_record *info,
+                                                   void *context) {
+  EachContext *each = context;
+  return each->cb(file, info, each->context) ? PBL_SETTINGS_CURSOR_CONTINUE
+                                             : PBL_SETTINGS_CURSOR_STOP_KEEP;
+}
+
+void pbl_settings_each(struct pbl_settings_file *file, pbl_settings_each_cb_t cb, void *context) {
+  EachContext each = {.cb = cb, .context = context};
+  int cursor = 0;
+  pbl_settings_each_cursor(file, &cursor, prv_each_cb, &each);
 }
 
 typedef struct {

@@ -532,6 +532,70 @@ void test_settings__each_quit_early(void) {
   cl_assert_equal_i(STOPPING_NUM, cur_val);
 }
 
+typedef struct {
+  uint8_t counts[5];
+  uint8_t page_count;
+} CursorTestContext;
+
+static enum pbl_settings_cursor_result prv_cursor_cb(struct pbl_settings_file *file,
+                                                     struct pbl_settings_record *info,
+                                                     void *context) {
+  CursorTestContext *cursor_context = context;
+  uint32_t key;
+  pbl_settings_read_key(file, &key, sizeof(key));
+  cl_assert(key < 5);
+  cursor_context->counts[key]++;
+  return ++cursor_context->page_count == 2 ? PBL_SETTINGS_CURSOR_STOP
+                                           : PBL_SETTINGS_CURSOR_CONTINUE;
+}
+
+void test_settings__cursor_pagination(void) {
+  struct pbl_settings_file file;
+  cl_must_pass(pbl_settings_open(&file, "/test_file_cursor", 4096));
+  for (uint32_t key = 0; key < 5; ++key) {
+    cl_must_pass(pbl_settings_set(&file, &key, sizeof(key), &key, sizeof(key)));
+  }
+  const uint32_t replacement = 42;
+  cl_must_pass(
+      pbl_settings_set(&file, &(uint32_t){2}, sizeof(uint32_t), &replacement, sizeof(replacement)));
+  cl_must_pass(pbl_settings_delete(&file, &(uint32_t){3}, sizeof(uint32_t)));
+
+  CursorTestContext context = {};
+  int cursor = 0;
+  do {
+    context.page_count = 0;
+    pbl_settings_each_cursor(&file, &cursor, prv_cursor_cb, &context);
+  } while (cursor != 0);
+  cl_assert_equal_i(context.counts[0], 1);
+  cl_assert_equal_i(context.counts[1], 1);
+  cl_assert_equal_i(context.counts[2], 1);
+  cl_assert_equal_i(context.counts[3], 0);
+  cl_assert_equal_i(context.counts[4], 1);
+  cl_assert_equal_i(file.cur_record_pos, 0);
+}
+
+static enum pbl_settings_cursor_result prv_cursor_keep_cb(struct pbl_settings_file *file,
+                                                          struct pbl_settings_record *info,
+                                                          void *context) {
+  pbl_settings_read_key(file, context, sizeof(uint32_t));
+  return PBL_SETTINGS_CURSOR_STOP_KEEP;
+}
+
+void test_settings__cursor_stop_keep_revisits_record(void) {
+  struct pbl_settings_file file;
+  cl_must_pass(pbl_settings_open(&file, "/test_file_cursor_keep", 4096));
+  const uint32_t stored_key = 7;
+  cl_must_pass(pbl_settings_set(&file, &stored_key, sizeof(stored_key), "v", 1));
+
+  int cursor = 0;
+  for (int i = 0; i < 2; ++i) {
+    uint32_t key = 0;
+    pbl_settings_each_cursor(&file, &cursor, prv_cursor_keep_cb, &key);
+    cl_assert_equal_i(key, stored_key);
+    cl_assert(cursor != 0);
+  }
+}
+
 void test_settings__in_place(void) {
   printf("Testing that we can update a setting file in place\n");
 
@@ -1034,4 +1098,67 @@ void test_settings__watch(void) {
 
   pbl_settings_close(&other);
   pbl_settings_close(&watched);
+}
+
+// Store the first len bytes of a settings file with one record, with some flags of it changed
+static void prv_write_damaged_file(const char *name, size_t len, uint8_t flags_to_toggle) {
+  struct pbl_settings_file file;
+  uint32_t val = 1234;
+  cl_must_pass(pbl_settings_open(&file, name, 4096));
+  cl_must_pass(pbl_settings_set(&file, "key", 3, &val, sizeof(val)));
+  pbl_settings_close(&file);
+
+  uint8_t data[128];
+  cl_assert(len <= sizeof(data));
+  struct pbl_fs_file fs_file;
+  cl_must_pass(pbl_fs_open(&fs_file, name, PBL_FS_O_READ));
+  cl_assert_equal_i(pbl_fs_read(&fs_file, data, len), len);
+  pbl_fs_close(&fs_file);
+  if (flags_to_toggle) {
+    struct pbl_settings_record_hdr hdr;
+    memcpy(&hdr, &data[sizeof(struct pbl_settings_file_hdr)], sizeof(hdr));
+    hdr.flags ^= flags_to_toggle;
+    memcpy(&data[sizeof(struct pbl_settings_file_hdr)], &hdr, sizeof(hdr));
+  }
+
+  cl_must_pass(pbl_fs_unlink(name));
+  cl_must_pass(fake_pfs_create(&fs_file, name, len));
+  cl_assert_equal_i(pbl_fs_write(&fs_file, data, len), len);
+  pbl_fs_close(&fs_file);
+}
+
+void test_settings__open_existing_keeps_damaged_files(void) {
+  const char *name = "/test_open_existing";
+  const size_t record_len = sizeof(struct pbl_settings_record_hdr) + 3 + sizeof(uint32_t);
+  const size_t record_end = sizeof(struct pbl_settings_file_hdr) + record_len;
+  const struct {
+    size_t len;
+    uint8_t flags_to_toggle;
+    int expected;
+  } cases[] = {
+    {128, 0, 0},
+    {4, 0, -EBADMSG},              // file header cut
+    {record_end - 2, 0, -EBADMSG}, // record cut
+    {record_end, 0, -EBADMSG},     // no end marker
+    {128, SETTINGS_FLAG_WRITE_COMPLETE, -EBADMSG},
+    {128, SETTINGS_FLAG_OVERWRITE_STARTED, -EBADMSG},
+  };
+
+  struct pbl_settings_file file;
+  cl_assert_equal_i(pbl_settings_open_existing(&file, name, 4096, 4096), -ENOENT);
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+    prv_write_damaged_file(name, cases[i].len, cases[i].flags_to_toggle);
+    cl_assert_equal_i(pbl_settings_open_existing(&file, name, 1024 * 1024, 64), cases[i].expected);
+    if (cases[i].expected == 0) {
+      uint32_t val = 0;
+      cl_must_pass(pbl_settings_get(&file, "key", 3, &val, sizeof(val)));
+      cl_assert_equal_i(val, 1234);
+      pbl_settings_close(&file);
+    } else {
+      struct pbl_fs_dirent entry;
+      cl_must_pass(pbl_fs_stat(name, &entry));
+      cl_assert_equal_i(entry.size, cases[i].len);
+    }
+    cl_must_pass(pbl_fs_unlink(name));
+  }
 }

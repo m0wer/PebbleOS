@@ -174,6 +174,24 @@ int pbl_settings_open_growable(struct pbl_settings_file *file, const char *name,
                                int initial_alloc_size);
 
 /**
+ * @brief Open a growable settings file only if it exists and is intact.
+ *
+ * Like pbl_settings_open_growable(), which repairs a file, or deletes it if it can't.
+ *
+ * @param file Settings file to initialize.
+ * @param name File name.
+ * @param max_used_space Maximum space used by records, in bytes.
+ * @param initial_alloc_size Initial space for records, in bytes.
+ * @retval 0 File opened.
+ * @retval -ENOENT The file does not exist.
+ * @retval -EBADMSG Not a settings file, of a newer version, truncated, or with an interrupted
+ * write.
+ * @return Other negative errno on failure.
+ */
+int pbl_settings_open_existing(struct pbl_settings_file *file, const char *name, int max_used_space,
+                               int initial_alloc_size);
+
+/**
  * @brief Close a settings file.
  *
  * @param file Settings file.
@@ -383,6 +401,34 @@ typedef bool (*pbl_settings_each_cb_t)(struct pbl_settings_file *file,
  * @param context Context passed to @p cb.
  */
 void pbl_settings_each(struct pbl_settings_file *file, pbl_settings_each_cb_t cb, void *context);
+
+/** @brief What a pbl_settings_each_cursor() callback did with a record. */
+enum pbl_settings_cursor_result {
+  /** Consumed it, continue with the next one. */
+  PBL_SETTINGS_CURSOR_CONTINUE,
+  /** Consumed it, stop. */
+  PBL_SETTINGS_CURSOR_STOP,
+  /** Did not consume it, stop: a later iteration starts at this record. */
+  PBL_SETTINGS_CURSOR_STOP_KEEP,
+};
+
+/** @brief Callback of pbl_settings_each_cursor(), see pbl_settings_each_cb_t. */
+typedef enum pbl_settings_cursor_result (*pbl_settings_each_cursor_cb_t)(
+    struct pbl_settings_file *file, struct pbl_settings_record *info, void *context);
+
+/**
+ * @brief Iterate over the records of a settings file, resuming where a previous call stopped.
+ *
+ * Like pbl_settings_each(). A cursor is only valid while the file is not written to.
+ *
+ * @param file Settings file.
+ * @param[in,out] cursor Where to start, 0 for the first record. Set to where to resume, or 0 if
+ * no records are left.
+ * @param cb Callback.
+ * @param context Context passed to @p cb.
+ */
+void pbl_settings_each_cursor(struct pbl_settings_file *file, int *cursor,
+                              pbl_settings_each_cursor_cb_t cb, void *context);
 
 /**
  * @brief Callback for pbl_settings_rewrite().
