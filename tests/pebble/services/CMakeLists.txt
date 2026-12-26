@@ -523,3 +523,16 @@ pbl_clar_test(test_ams_util
   SOURCES
     pebble/services/music/ams_util.c
 )
+
+pbl_clar_test(test_persist_backup_confirmation
+  SOURCES
+    pebble/services/persist_backup_endpoint/confirmation.c
+  OVERRIDES dummy_board
+)
+
+pbl_clar_test(test_persist_backup_endpoint
+  SOURCES
+    pebble/services/persist_backup_endpoint/endpoint.c
+  DEFINES CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
+  OVERRIDES dummy_board
+)

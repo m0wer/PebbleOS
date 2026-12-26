@@ -51,6 +51,7 @@ endpoint's own format, most of them little endian.
 | `0x1a7a` | Data logging | | `pebble/services/data_logging/dls_endpoint.c` |
 | `0x1f40` | Screenshot | | `pebble/services/compositor/screenshot_pp.c` |
 | `0x2328` | Get Bytes | yes | `pebble/services/get_bytes/get_bytes.c` |
+| `0x2329` | Persist backup | | `pebble/services/persist_backup_endpoint/endpoint.c` |
 | `0x2710` | Audio | | `pebble/services/audio_endpoint/service.c` |
 | `0x2af8` | Voice | | `pebble/services/voice_endpoint/service.c` |
 | `0x2cb0` | Timeline action | | `pebble/services/timeline/actions_endpoint.c` |
@@ -149,6 +150,7 @@ in `PEBBLE_REMOTE_APP_INFO_EVENT`.
 | 17 | `PBL_PP_CAP_IMAGING` | Serving images on the imaging endpoint |
 | 23 | `PBL_PP_CAP_SETTINGS_SYNC` | Syncing settings through BlobDB |
 | 26 | `PBL_PP_CAP_NOTIFICATION_WINDOW_STATE` | Tracking which notification the watch shows |
+| 27 | `PBL_PP_CAP_WATCH_APP_DATA_BACKUP` | Backing up app persist data |
 
 The Bluetooth service caches the system session's capabilities, so that code
 can check them while the phone is away. The `app_session` service caches the

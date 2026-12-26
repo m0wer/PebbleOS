@@ -43,6 +43,9 @@
 #include <pebble/services/language_pack.h>
 #include <pebble/services/light.h>
 #include <pebble/services/music_internal.h>
+#ifdef CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
+#include <pebble/services/persist_backup_endpoint.h>
+#endif
 #include <pebble/services/put_bytes/put_bytes.h>
 #include <process_management/app_install_manager.h>
 #include <process_management/app_manager.h>
@@ -538,6 +541,9 @@ static PBL_NOINLINE void prv_extended_event_handler(PebbleEvent *e) {
       PebbleCommSessionEvent *comm_session_event = &e->bluetooth.comm_session_event;
       debounced_connection_service_handle_event(comm_session_event);
       put_bytes_handle_comm_session_event(comm_session_event);
+#ifdef CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
+      persist_backup_endpoint_handle_comm_session_event(comm_session_event);
+#endif
 #ifdef CONFIG_SERVICE_MIC_STREAM
       mic_stream_service_handle_comm_session_event(comm_session_event);
 #endif

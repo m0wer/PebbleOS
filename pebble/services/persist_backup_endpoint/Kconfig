@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+config SERVICE_PERSIST_BACKUP_ENDPOINT
+    bool "Persist backup endpoint"
+    default y if !BOARD_ASTERIX
+    depends on SERVICE_PERSIST && PP && SERVICE_PROCESS_MANAGEMENT
+    help
+      Watch-authorized app persist backup endpoint.

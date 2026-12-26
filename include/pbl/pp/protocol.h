@@ -60,6 +60,7 @@ struct PBL_PACKED pbl_pp_header {
 #define PBL_PP_ENDPOINT_DATA_LOGGING         0x1a7a
 #define PBL_PP_ENDPOINT_SCREENSHOT           0x1f40
 #define PBL_PP_ENDPOINT_GET_BYTES            0x2328
+#define PBL_PP_ENDPOINT_PERSIST_BACKUP       0x2329
 #define PBL_PP_ENDPOINT_AUDIO                0x2710
 #define PBL_PP_ENDPOINT_VOICE                0x2af8
 #define PBL_PP_ENDPOINT_TIMELINE_ACTION      0x2cb0
@@ -110,6 +111,8 @@ enum pbl_pp_capability : uint32_t {
   PBL_PP_CAP_SETTINGS_SYNC = 1U << 23,
   /** Phone tracks which notification the watch is displaying. */
   PBL_PP_CAP_NOTIFICATION_WINDOW_STATE = 1U << 26,
+  /** Phone can back up app persist data. The watch uses this bit for app_permissions_support. */
+  PBL_PP_CAP_WATCH_APP_DATA_BACKUP = 1U << 27,
 };
 
 /** @brief Capabilities as sent by the phone, bit for bit as @ref pbl_pp_capability. */
