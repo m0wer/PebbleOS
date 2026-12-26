@@ -324,6 +324,17 @@ void pbl_kraepelin_activities_update(struct pbl_kraepelin *state, time_t utc_now
   s_kalg_num_pending_verdicts = 0;
 }
 
+static bool s_rest_expected;
+static bool s_kalg_last_rest_expected;
+
+bool do_not_disturb_is_manual_or_scheduled(void) {
+  return s_rest_expected;
+}
+
+void pbl_kraepelin_set_rest_expected(struct pbl_kraepelin *state, bool rest_expected) {
+  s_kalg_last_rest_expected = rest_expected;
+}
+
 void pbl_kraepelin_set_sleep_minute(struct pbl_kraepelin *state, bool asleep) {
   s_kalg_num_pending_verdicts++;
   s_kalg_last_verdict = asleep;
@@ -1235,4 +1246,19 @@ void test_activity_algorithm_kraepelin__sleep_algorithm(void) {
   s_sleep_algorithm = ActivitySleepAlgorithm_Kraepelin;
   prv_feed_minute_data(k_num_minutes, minute_data, false /*simulate_bg_delays*/);
   cl_assert_equal_i(s_kalg_num_verdict_updates, k_num_minutes + 2);
+}
+
+// ---------------------------------------------------------------------------------------
+// Quiet Time tells the algorithm that rest is expected
+void test_activity_algorithm_kraepelin__rest_expected(void) {
+  AlgMinuteDLSSample minute_data[1];
+  prv_create_test_data(1, minute_data);
+
+  s_rest_expected = true;
+  prv_feed_minute_data(1, minute_data, false /*simulate_bg_delays*/);
+  cl_assert(s_kalg_last_rest_expected);
+
+  s_rest_expected = false;
+  prv_feed_minute_data(1, minute_data, false /*simulate_bg_delays*/);
+  cl_assert(!s_kalg_last_rest_expected);
 }

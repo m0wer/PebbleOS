@@ -457,8 +457,9 @@ bool workout_service_start_workout(ActivitySessionType type) {
         pbl_zalloc_check(sizeof(ActivitySession) * ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT);
     activity_get_sessions(&num_sessions, sessions);
     for (unsigned i = 0; i < num_sessions; i++) {
-      // End and save any automatically detected ongoing sessions
-      if (sessions[i].ongoing) {
+      // End and save any automatically detected ongoing sessions. The algorithm ends sleep itself
+      // when tracking is disabled below, as it may still reject it.
+      if (sessions[i].ongoing && !activity_sessions_prv_is_sleep_activity(sessions[i].type)) {
         sessions[i].ongoing = false;
         activity_sessions_prv_add_activity_session(&sessions[i]);
       }

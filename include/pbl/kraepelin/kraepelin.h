@@ -270,6 +270,18 @@ void pbl_kraepelin_activities_update(struct pbl_kraepelin *state, time_t utc_now
 void pbl_kraepelin_set_sleep_minute(struct pbl_kraepelin *state, bool asleep);
 
 /**
+ * @brief Tell whether the user is expected to rest during the minute about to be processed.
+ *
+ * Sleep sessions under an hour are only registered if rest was expected for at least half of
+ * their length, or if they lie between two longer sessions. It applies to the next
+ * pbl_kraepelin_activities_update() only.
+ *
+ * @param state State passed to pbl_kraepelin_init().
+ * @param rest_expected true if rest is expected, e.g. because notifications are silenced.
+ */
+void pbl_kraepelin_set_rest_expected(struct pbl_kraepelin *state, bool rest_expected);
+
+/**
  * @brief Get the last minute processed for an activity type.
  *
  * @param state State passed to pbl_kraepelin_init().

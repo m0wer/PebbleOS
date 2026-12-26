@@ -264,6 +264,10 @@ bool do_not_disturb_is_active(void) {
   return false;
 }
 
+bool do_not_disturb_is_manual_or_scheduled(void) {
+  return do_not_disturb_is_manually_enabled() || prv_is_schedule_active();
+}
+
 bool do_not_disturb_is_manually_enabled(void) {
   return alerts_preferences_dnd_is_manually_enabled();
 }

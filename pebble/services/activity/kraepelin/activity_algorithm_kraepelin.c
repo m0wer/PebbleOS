@@ -17,6 +17,7 @@
 #include <pbl/util/base64.h>
 #include <pbl/util/math.h>
 #include <pbl/util/shared_cbuf.h>
+#include <pbl/util/size.h>
 #include <pbl/util/units.h>
 #include <pbl/util/uuid.h>
 #include <pbl/vanhees/vanhees.h>
@@ -31,6 +32,7 @@
 #include <pebble/services/hrm/hrm_manager_private.h>
 #include <pebble/services/light.h>
 #include <pebble/services/light_level.h>
+#include <pebble/services/notifications/do_not_disturb.h>
 #include <pebble/services/time.h>
 
 PBL_LOG_MODULE_DECLARE(service_activity, CONFIG_SERVICE_ACTIVITY_LOG_LEVEL);
@@ -223,10 +225,10 @@ static void prv_update_activity_hrm(void) {
 
 // ----------------------------------------------------------------------------------------------
 // Callback provided to pbl_kraepelin_activities_update to create activity sessions.
-static void prv_create_activity_session_cb(void *context, enum pbl_kraepelin_activity kalg_activity,
-                                           time_t start_utc, uint32_t len_sec, bool ongoing,
-                                           bool delete, uint32_t steps, uint32_t resting_calories,
-                                           uint32_t active_calories, uint32_t distance_mm) {
+static ActivitySession prv_make_session(enum pbl_kraepelin_activity kalg_activity, time_t start_utc,
+                                        uint32_t len_sec, bool ongoing, uint32_t steps,
+                                        uint32_t resting_calories, uint32_t active_calories,
+                                        uint32_t distance_mm) {
   // Translate to one of the activity.h activity types
   ActivitySessionType activity = ActivitySessionTypeCount;
   switch (kalg_activity) {
@@ -248,7 +250,7 @@ static void prv_create_activity_session_cb(void *context, enum pbl_kraepelin_act
   }
   PBL_ASSERTN(activity != ActivitySessionTypeCount);
 
-  ActivitySession session = {
+  return (ActivitySession){
     .type = activity,
     .start_utc = start_utc,
     .length_min = len_sec / PBL_SEC_PER_MIN,
@@ -260,11 +262,51 @@ static void prv_create_activity_session_cb(void *context, enum pbl_kraepelin_act
       .distance_meters = PBL_DIV_ROUND_CLOSEST(distance_mm, PBL_MM_PER_M),
     },
   };
+}
+
+static void prv_apply_session(ActivitySession *session, bool delete) {
   if (delete) {
-    activity_sessions_prv_delete_activity_session(&session);
+    activity_sessions_prv_delete_activity_session(session);
   } else {
-    activity_sessions_prv_add_activity_session(&session);
+    activity_sessions_prv_add_activity_session(session);
   }
+}
+
+static void prv_create_activity_session_cb(void *context, enum pbl_kraepelin_activity kalg_activity,
+                                           time_t start_utc, uint32_t len_sec, bool ongoing,
+                                           bool delete, uint32_t steps, uint32_t resting_calories,
+                                           uint32_t active_calories, uint32_t distance_mm) {
+  ActivitySession session = prv_make_session(kalg_activity, start_utc, len_sec, ongoing, steps,
+                                             resting_calories, active_calories, distance_mm);
+  prv_apply_session(&session, delete);
+}
+
+// ------------------------------------------------------------------------------------------
+// Sessions reported while the algorithm is locked, to be applied once it is not. The minute
+// handler takes our lock with the activity one held, so another task must not do the opposite.
+#define ALG_MAX_DEFERRED_SESSIONS 16
+typedef struct {
+  uint8_t count;
+  struct {
+    ActivitySession session;
+    bool delete;
+  } entries[ALG_MAX_DEFERRED_SESSIONS];
+} AlgDeferredSessions;
+
+static void prv_defer_activity_session_cb(void *context, enum pbl_kraepelin_activity kalg_activity,
+                                          time_t start_utc, uint32_t len_sec, bool ongoing,
+                                          bool delete, uint32_t steps, uint32_t resting_calories,
+                                          uint32_t active_calories, uint32_t distance_mm) {
+  AlgDeferredSessions *deferred = context;
+  if (deferred->count >= PBL_ARRAY_SIZE(deferred->entries)) {
+    PBL_LOG_WRN("No more room for deferred sessions");
+    return;
+  }
+  deferred->entries[deferred->count].session =
+      prv_make_session(kalg_activity, start_utc, len_sec, ongoing, steps, resting_calories,
+                       active_calories, distance_mm);
+  deferred->entries[deferred->count].delete = delete;
+  deferred->count++;
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1101,6 +1143,7 @@ static void prv_activity_update_states(time_t utc_sec, AlgMinuteRecord *record_o
     if (activity_prefs_get_sleep_algorithm() == ActivitySleepAlgorithm_VanHees) {
       pbl_kraepelin_set_sleep_minute(s_alg_state->k_state, inactive);
     }
+    pbl_kraepelin_set_rest_expected(s_alg_state->k_state, do_not_disturb_is_manual_or_scheduled());
   }
 
   // Pass the minute data onto the activity detection logic
@@ -1172,11 +1215,17 @@ void activity_algorithm_enable_activity_tracking(bool enable) {
     return;
   }
 
+  AlgDeferredSessions *deferred = pbl_zalloc_check(sizeof(*deferred));
   pbl_kraepelin_enable_activity_tracking(s_alg_state->k_state, enable,
-                                         prv_create_activity_session_cb, nullptr);
+                                         prv_defer_activity_session_cb, deferred);
   prv_update_activity_hrm();
 
   prv_unlock();
+
+  for (unsigned i = 0; i < deferred->count; i++) {
+    prv_apply_session(&deferred->entries[i].session, deferred->entries[i].delete);
+  }
+  pbl_free(deferred);
 }
 
 // ----------------------------------------------------------------------------------------------

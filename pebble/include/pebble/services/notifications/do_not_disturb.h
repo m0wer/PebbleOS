@@ -100,6 +100,14 @@ typedef enum ManualDNDFirstUseSource {
 bool do_not_disturb_is_active(void);
 
 /**
+ * @brief Check whether DND was turned on by hand or by its schedule.
+ *
+ * @return true if manual or scheduled DND is active, false if off or only a calendar event is
+ * silencing notifications.
+ */
+bool do_not_disturb_is_manual_or_scheduled(void);
+
+/**
  * @brief Check whether manual DND is on.
  *
  * @return true if DND has been manually enabled.

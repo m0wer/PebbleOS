@@ -135,7 +135,14 @@ typedef struct {
   uint16_t vmc;
   uint8_t orientation;
   bool definitely_not_worn;
+  bool rest_expected;
 } KAlgSleepMinute;
+
+// Totals over the minutes from the start of a sleep session, used to validate short ones
+typedef struct {
+  uint32_t vmc_sum;
+  uint16_t rest_expected_minutes;
+} KAlgSleepTotals;
 
 // State information for sleep detection
 typedef struct {
@@ -144,6 +151,8 @@ typedef struct {
   uint32_t vmc_sum;
   uint16_t consecutive_sleep_minutes;
   uint16_t consecutive_awake_minutes;
+  KAlgSleepTotals slept_totals; // up to the last sleep minute
+  KAlgSleepTotals awake_totals; // consecutive awake minutes after it
 } KAlgSleepActivityStats;
 
 typedef struct {
@@ -155,6 +164,10 @@ typedef struct {
   KAlgSleepActivityStats current_stats;
   struct pbl_kraepelin_sleep_stats summary_stats;
   time_t last_sample_utc;
+  time_t last_full_session_end_utc; // end of the last session of full length
+  time_t held_start_utc;            // short session, valid if a full one follows
+  uint16_t held_len_m;              // 0 if none
+  bool external_verdict;            // the last minute was classified externally
 } KAlgSleepActivityState;
 
 // Verdict of an external sleep classifier, which then replaces the sleep score
@@ -187,6 +200,12 @@ typedef struct {
   // Minimum sleep cycle length
   uint16_t min_sleep_cycle_len_minutes;
 
+  // Minimum length when rest was expected, or between two sessions of full length
+  uint16_t min_short_sleep_cycle_len_minutes;
+
+  // Longest gap between a session of full length and a short one before or after it
+  uint16_t max_short_sleep_gap_minutes;
+
   // If we see a scores less than this value, we consider it a "zero" (no movement)
   uint16_t min_valid_vmc;
 
@@ -216,6 +235,8 @@ static const KAlgSleepParams KALG_SLEEP_PARAMS = {
   .max_wake_minutes_late = 11,
 
   .min_sleep_cycle_len_minutes = 60,
+  .min_short_sleep_cycle_len_minutes = 10,
+  .max_short_sleep_gap_minutes = 30,
   .max_active_minutes_pct = 89,
   .vmc_clip = 1000,
   .min_sleep_len_for_active_pct_check = 39,
@@ -350,6 +371,7 @@ struct pbl_kraepelin {
 
   // Verdict of pbl_kraepelin_set_sleep_minute() for the next minute scored
   KAlgSleepMinuteVerdict sleep_minute_verdict;
+  bool rest_expected;
 };
 
 // ----------------------------------------------------------------------------------------
@@ -1602,6 +1624,78 @@ static void prv_deep_sleep_update(struct pbl_kraepelin *alg_state, time_t sample
 }
 
 // ------------------------------------------------------------------------------------------
+// Add a scored minute to the totals of the sleep session in progress, or of the one that may
+// be starting
+static void prv_sleep_totals_update(struct pbl_kraepelin *alg_state, const KAlgSleepMinute *minute,
+                                    bool is_sleep_minute) {
+  KAlgSleepActivityStats *stats = &alg_state->sleep_state.current_stats;
+  KAlgSleepTotals *slept = &stats->slept_totals;
+  KAlgSleepTotals *awake = &stats->awake_totals;
+
+  awake->vmc_sum += PBL_MIN(alg_state->sleep_params.vmc_clip, minute->vmc);
+  awake->rest_expected_minutes += minute->rest_expected;
+
+  if (is_sleep_minute) {
+    slept->vmc_sum += awake->vmc_sum;
+    slept->rest_expected_minutes += awake->rest_expected_minutes;
+    *awake = (KAlgSleepTotals){};
+  } else if (stats->start_time == KALG_START_TIME_NONE) {
+    *slept = (KAlgSleepTotals){};
+    *awake = (KAlgSleepTotals){};
+  }
+}
+
+// ------------------------------------------------------------------------------------------
+static bool prv_is_soon_after(const struct pbl_kraepelin *alg_state, time_t start_utc,
+                              time_t previous_end_utc) {
+  const time_t max_gap_sec = alg_state->sleep_params.max_short_sleep_gap_minutes * PBL_SEC_PER_MIN;
+  return (previous_end_utc != 0) && (start_utc <= previous_end_utc + max_gap_sec);
+}
+
+// ------------------------------------------------------------------------------------------
+// Decide on a session under the minimum length. Sitting still looks like sleep, so it needs other
+// evidence: rest was expected for most of it, or it lies between two sessions of full length. The
+// latter is only known later, so the session is rejected for now but remembered.
+static bool prv_short_sleep_is_valid(struct pbl_kraepelin *alg_state, uint16_t session_len_m) {
+  const KAlgSleepParams *params = &alg_state->sleep_params;
+  KAlgSleepActivityState *state = &alg_state->sleep_state;
+  const KAlgSleepActivityStats *stats = &state->current_stats;
+
+  if ((session_len_m < params->min_short_sleep_cycle_len_minutes) ||
+      ((stats->slept_totals.vmc_sum / session_len_m) > params->max_avg_vmc)) {
+    return false;
+  }
+  if ((stats->slept_totals.rest_expected_minutes * 2) >= session_len_m) {
+    return true;
+  }
+  if (prv_is_soon_after(alg_state, stats->start_time, state->last_full_session_end_utc)) {
+    state->held_start_utc = stats->start_time;
+    state->held_len_m = session_len_m;
+  }
+  return false;
+}
+
+// ------------------------------------------------------------------------------------------
+// Register the short session held, if any, once the one in progress has full length. This must
+// happen before the latter is registered, to keep the sessions in order.
+static void prv_register_held_sleep(struct pbl_kraepelin *alg_state,
+                                    pbl_kraepelin_session_cb_t sessions_cb, void *context) {
+  KAlgSleepActivityState *state = &alg_state->sleep_state;
+  if (state->held_len_m == 0) {
+    return;
+  }
+
+  const uint32_t len_sec = state->held_len_m * PBL_SEC_PER_MIN;
+  if (prv_is_soon_after(alg_state, state->current_stats.start_time,
+                        state->held_start_utc + len_sec)) {
+    sessions_cb(context, PBL_KRAEPELIN_ACTIVITY_SLEEP, state->held_start_utc, len_sec,
+                false /*ongoing*/, false /*delete*/, 0 /*steps*/, 0 /*resting_calories*/,
+                0 /*active_calories*/, 0 /*distance_mm*/);
+  }
+  state->held_len_m = 0;
+}
+
+// ------------------------------------------------------------------------------------------
 // Collect minute data and update the statistics we need for a sleep update. This gets
 // called at the beginning of prv_sleep_activity_update().
 // @return true if we have enough data to compute the score for this minute
@@ -1624,6 +1718,7 @@ static bool prv_sleep_activity_update_stats(struct pbl_kraepelin *alg_state, tim
     .vmc = vmc,
     .orientation = orientation,
     .definitely_not_worn = definitely_not_worn,
+    .rest_expected = alg_state->rest_expected,
   };
 
   // Get the not-worn status
@@ -1639,7 +1734,8 @@ static bool prv_sleep_activity_update_stats(struct pbl_kraepelin *alg_state, tim
   time_t sample_utc = utc_now - ((KALG_SLEEP_HALF_WIDTH + 1) * PBL_SEC_PER_MIN);
   uint32_t score = prv_compute_sleep_score(state->minute_history, KALG_SLEEP_HALF_WIDTH);
   bool is_sleep_minute = (score <= params->max_sleep_minute_score);
-  if (alg_state->sleep_minute_verdict != KAlgSleepMinuteVerdict_None) {
+  state->external_verdict = (alg_state->sleep_minute_verdict != KAlgSleepMinuteVerdict_None);
+  if (state->external_verdict) {
     is_sleep_minute = (alg_state->sleep_minute_verdict == KAlgSleepMinuteVerdict_Asleep);
   }
   is_sleep_minute = is_sleep_minute && !not_worn;
@@ -1653,6 +1749,8 @@ static bool prv_sleep_activity_update_stats(struct pbl_kraepelin *alg_state, tim
     state->current_stats.consecutive_sleep_minutes = 0;
     state->current_stats.consecutive_awake_minutes++;
   }
+  prv_sleep_totals_update(alg_state, &state->minute_history[KALG_SLEEP_HALF_WIDTH],
+                          is_sleep_minute);
   if (score > params->min_valid_vmc) {
     // If there is any movement at all, increment the "non-zero" minutes count.
     state->current_stats.num_non_zero_minutes++;
@@ -1717,7 +1815,7 @@ static void prv_sleep_activity_update_session_state(
   } else {
     // We have detected a bedtime, see if we should wake yet. The VMC and score checks belong to
     // the sleep score: an external classifier decides alone.
-    const bool check_vmc = (alg_state->sleep_minute_verdict == KAlgSleepMinuteVerdict_None);
+    const bool check_vmc = !state->external_verdict;
     uint32_t wake_minutes_threshold =
         (minutes_since_sleep_started < params->max_wake_minute_early_offset)
             ? params->max_wake_minutes_early
@@ -1764,7 +1862,8 @@ static void prv_sleep_activity_update_session_state(
       KALG_LOG("Cycle rejected because avg vmc is too high (%" PRIu16 ")", avg_vmc);
     } else if (shutting_down) {
       KALG_LOG("Cycle ended because we are shutting down");
-      *sleep_end_time = sample_utc;
+      *sleep_end_time =
+          sample_utc - (state->current_stats.consecutive_awake_minutes * PBL_SEC_PER_MIN);
     }
   }
 
@@ -1775,6 +1874,28 @@ static void prv_sleep_activity_update_session_state(
            prv_log_time(alg_state, sample_utc), score, (int8_t)is_sleep_minute,
            state->current_stats.consecutive_sleep_minutes,
            state->current_stats.consecutive_awake_minutes, pct_non_zero, avg_vmc);
+}
+
+// ------------------------------------------------------------------------------------------
+// Drop the sleep session in progress, which may have been registered as ongoing
+static void prv_abort_sleep(struct pbl_kraepelin *alg_state, time_t sample_utc, uint32_t score,
+                            uint16_t session_len_m, pbl_kraepelin_session_cb_t sessions_cb,
+                            void *context) {
+  KAlgSleepActivityState *state = &alg_state->sleep_state;
+
+  // Delete the previously registered ongoing session
+  sessions_cb(context, PBL_KRAEPELIN_ACTIVITY_SLEEP, state->current_stats.start_time,
+              session_len_m * PBL_SEC_PER_MIN, true /*ongoing*/, true /*delete*/, 0 /*steps*/,
+              0 /*resting_calories*/, 0 /*active_calories*/, 0 /*distance_mm*/);
+
+  // Inform the deep sleep detection logic that this sleep session was aborted
+  prv_deep_sleep_update(alg_state, sample_utc, score, KAlgDeepSleepAction_Abort,
+                        false /*ok_to_register*/, sessions_cb, context);
+
+  // Clear summary stats if they included this rejected session
+  if (state->summary_stats.sleep_start_utc == state->current_stats.start_time) {
+    state->summary_stats = (struct pbl_kraepelin_sleep_stats){};
+  }
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1828,7 +1949,8 @@ static void prv_sleep_activity_update(struct pbl_kraepelin *alg_state, time_t ut
              session_len_m);
 
     // Reject if the session is too short
-    if (minutes_since_sleep_started < params->min_sleep_cycle_len_minutes) {
+    const bool full_length = (minutes_since_sleep_started >= params->min_sleep_cycle_len_minutes);
+    if (!full_length && !prv_short_sleep_is_valid(alg_state, session_len_m)) {
       reject_session = true;
       KALG_LOG("Cycle rejected because too short");
     }
@@ -1845,6 +1967,9 @@ static void prv_sleep_activity_update(struct pbl_kraepelin *alg_state, time_t ut
       KALG_LOG("Detected valid sleep cycle of len %d, starting at %s", session_len_m,
                prv_log_time(alg_state, state->current_stats.start_time));
 
+      if (full_length) {
+        prv_register_held_sleep(alg_state, sessions_cb, context);
+      }
       sessions_cb(context, PBL_KRAEPELIN_ACTIVITY_SLEEP, state->current_stats.start_time,
                   session_len_m * PBL_SEC_PER_MIN, false /*ongoing*/, false /*delete*/, 0 /*steps*/,
                   0 /*resting_calories*/, 0 /*active_calories*/, 0 /*distance_mm*/);
@@ -1852,6 +1977,10 @@ static void prv_sleep_activity_update(struct pbl_kraepelin *alg_state, time_t ut
       // Inform the deep sleep detection logic that the sleep session just ended
       prv_deep_sleep_update(alg_state, sample_utc, score, KAlgDeepSleepAction_End,
                             true /*ok_to_register*/, sessions_cb, context);
+      if (session_len_m >= params->min_sleep_cycle_len_minutes) {
+        state->last_full_session_end_utc = sleep_end_time;
+      }
+
       // Update summary stats
       state->summary_stats = (struct pbl_kraepelin_sleep_stats){
         .sleep_start_utc = state->current_stats.start_time,
@@ -1861,19 +1990,7 @@ static void prv_sleep_activity_update(struct pbl_kraepelin *alg_state, time_t ut
 
     } else {
       KALG_LOG("Cycle rejected");
-      // Delete the previously registered ongoing session
-      sessions_cb(context, PBL_KRAEPELIN_ACTIVITY_SLEEP, state->current_stats.start_time,
-                  session_len_m * PBL_SEC_PER_MIN, true /*ongoing*/, true /*delete*/, 0 /*steps*/,
-                  0 /*resting_calories*/, 0 /*active_calories*/, 0 /*distance_mm*/);
-
-      // Inform the deep sleep detection logic that this sleep session was aborted
-      prv_deep_sleep_update(alg_state, sample_utc, score, KAlgDeepSleepAction_Abort,
-                            false /*ok_to_register*/, sessions_cb, context);
-
-      // Clear summary stats if they included this rejected session
-      if (state->summary_stats.sleep_start_utc == state->current_stats.start_time) {
-        state->summary_stats = (struct pbl_kraepelin_sleep_stats){};
-      }
+      prv_abort_sleep(alg_state, sample_utc, score, session_len_m, sessions_cb, context);
     }
     // No current session anymore
     state->current_stats = (KAlgSleepActivityStats){};
@@ -1882,6 +1999,7 @@ static void prv_sleep_activity_update(struct pbl_kraepelin *alg_state, time_t ut
     // Sleep has not ended yet
     if (state->current_stats.start_time != KALG_START_TIME_NONE) {
       if (minutes_since_sleep_started >= params->min_sleep_cycle_len_minutes) {
+        prv_register_held_sleep(alg_state, sessions_cb, context);
         // Register ongoing sleep if we are in sleep
         sessions_cb(context, PBL_KRAEPELIN_ACTIVITY_SLEEP, state->current_stats.start_time,
                     minutes_since_sleep_started * PBL_SEC_PER_MIN, true /*ongoing*/,
@@ -1948,14 +2066,33 @@ static void prv_end_step_activity(KAlgStepActivityState *state, time_t utc_now,
 }
 
 // ----------------------------------------------------------------------------------------
-// End the step activities in progress as of the last processed minute and reset all detectors
-static void prv_reset_state(struct pbl_kraepelin *state, pbl_kraepelin_session_cb_t sessions_cb,
-                            void *context) {
+// End the activities in progress as of the last processed minute and reset all detectors. Sleep
+// in progress is dropped if the clock went back to before its end.
+static void prv_reset_state(struct pbl_kraepelin *state, time_t utc_now,
+                            pbl_kraepelin_session_cb_t sessions_cb, void *context) {
   prv_end_step_activity(&state->walk_state, state->last_activity_update_utc, sessions_cb, context,
                         PBL_KRAEPELIN_ACTIVITY_WALK);
   prv_end_step_activity(&state->run_state, state->last_activity_update_utc, sessions_cb, context,
                         PBL_KRAEPELIN_ACTIVITY_RUN);
-  state->sleep_state = (KAlgSleepActivityState){};
+  const time_t last_sample_utc = state->sleep_state.last_sample_utc;
+  const time_t sleep_start_utc = state->sleep_state.current_stats.start_time;
+  if (sleep_start_utc != KALG_START_TIME_NONE) {
+    if (last_sample_utc <= utc_now) {
+      prv_sleep_activity_update(state, state->last_activity_update_utc, 0 /*vmc*/,
+                                0 /*orientation*/, false /*definitely_not_worn*/,
+                                true /*shutting_down*/, sessions_cb, context);
+    } else {
+      prv_abort_sleep(state, last_sample_utc, 0 /*score*/,
+                      (last_sample_utc - sleep_start_utc) / PBL_SEC_PER_MIN, sessions_cb, context);
+    }
+  }
+  time_t last_full_session_end_utc = state->sleep_state.last_full_session_end_utc;
+  if (last_full_session_end_utc > utc_now) {
+    last_full_session_end_utc = 0;
+  }
+  state->sleep_state = (KAlgSleepActivityState){
+    .last_full_session_end_utc = last_full_session_end_utc,
+  };
   state->deep_sleep_state = (KAlgDeepSleepActivityState){};
   state->not_worn_state = (KAlgNotWornState){};
 }
@@ -2047,7 +2184,7 @@ void pbl_kraepelin_activities_update(struct pbl_kraepelin *state, time_t utc_now
   if ((utc_now < state->last_activity_update_utc) ||
       (utc_now > (state->last_activity_update_utc + (5 * PBL_SEC_PER_MIN)))) {
     PBL_UTIL_LOG("Resetting state due to time travel");
-    prv_reset_state(state, sessions_cb, context);
+    prv_reset_state(state, utc_now, sessions_cb, context);
   };
   state->last_activity_update_utc = utc_now;
 
@@ -2067,6 +2204,12 @@ void pbl_kraepelin_activities_update(struct pbl_kraepelin *state, time_t utc_now
                               sessions_cb, context);
   }
   state->sleep_minute_verdict = KAlgSleepMinuteVerdict_None;
+  state->rest_expected = false;
+}
+
+// ---------------------------------------------------------------------------------------
+void pbl_kraepelin_set_rest_expected(struct pbl_kraepelin *state, bool rest_expected) {
+  state->rest_expected = rest_expected;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -2124,5 +2267,5 @@ void pbl_kraepelin_get_sleep_stats(struct pbl_kraepelin *alg_state,
 void pbl_kraepelin_enable_activity_tracking(struct pbl_kraepelin *kalg_state, bool enable,
                                             pbl_kraepelin_session_cb_t sessions_cb, void *context) {
   kalg_state->disable_activity_session_tracking = !enable;
-  prv_reset_state(kalg_state, sessions_cb, context);
+  prv_reset_state(kalg_state, kalg_state->last_activity_update_utc, sessions_cb, context);
 }

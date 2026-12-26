@@ -30,16 +30,26 @@ extern void workout_service_reset(void);
 ///////////////////////////////////////////////////////////
 
 static ActivitySession s_saved_session;
+static int s_num_saved_sessions;
 void activity_sessions_prv_add_activity_session(ActivitySession *session) {
   s_saved_session = *session;
+  s_num_saved_sessions++;
+}
+bool activity_sessions_prv_is_sleep_activity(ActivitySessionType activity_type) {
+  return (activity_type == ActivitySessionType_Sleep) ||
+         (activity_type == ActivitySessionType_RestfulSleep);
 }
 void activity_sessions_prv_delete_activity_session(ActivitySession *session) {
 }
 void activity_algorithm_enable_activity_tracking(bool enable) {
 }
 
+static ActivitySession s_ongoing_sessions[2];
+static uint32_t s_num_ongoing_sessions;
 bool activity_get_sessions(uint32_t *session_entries, ActivitySession *sessions) {
-  return false;
+  *session_entries = s_num_ongoing_sessions;
+  memcpy(sessions, s_ongoing_sessions, s_num_ongoing_sessions * sizeof(*sessions));
+  return true;
 }
 
 uint8_t activity_prefs_get_age_years(void) {
@@ -1172,4 +1182,25 @@ void test_workout_service__step_calories_win_when_higher(void) {
   workout_service_get_active_kcalories(&kcal);
   cl_assert_gt(step_kcal, 0);
   cl_assert_equal_i(step_kcal, kcal);
+}
+
+// ---------------------------------------------------------------------------------------
+// Only the algorithm can end sleep, as it may still reject it
+void test_workout_service__start_ends_only_step_sessions(void) {
+  s_ongoing_sessions[0] = (ActivitySession){
+    .type = ActivitySessionType_Walk,
+    .ongoing = true,
+  };
+  s_ongoing_sessions[1] = (ActivitySession){
+    .type = ActivitySessionType_Sleep,
+    .ongoing = true,
+  };
+  s_num_ongoing_sessions = 2;
+  s_num_saved_sessions = 0;
+
+  cl_assert(workout_service_start_workout(ActivitySessionType_Run));
+  s_num_ongoing_sessions = 0;
+  cl_assert_equal_i(s_num_saved_sessions, 1);
+  cl_assert_equal_i(s_saved_session.type, ActivitySessionType_Walk);
+  cl_assert(!s_saved_session.ongoing);
 }

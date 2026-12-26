@@ -2279,12 +2279,15 @@ void test_kraepelin_algorithm__step_activity_in_progress(void) {
 // Feed worn minutes, with the verdict of an external sleep classifier if not negative
 #define SLEEP_VERDICT_NONE (-1)
 
+static bool s_rest_expected;
+
 static void prv_feed_sleep_minutes(int num_minutes, uint16_t vmc, int asleep) {
   time_t now = pbl_realtime();
   for (int i = 0; i < num_minutes; i++) {
     if (asleep != SLEEP_VERDICT_NONE) {
       pbl_kraepelin_set_sleep_minute(s_kalg_state, asleep);
     }
+    pbl_kraepelin_set_rest_expected(s_kalg_state, s_rest_expected);
     // The orientation keeps changing, as it does on a wrist
     const uint8_t orientation = ((now / PBL_SEC_PER_MIN) % 2) ? 0x35 : 0x47;
     pbl_kraepelin_activities_update(s_kalg_state, now, 0 /*steps*/, vmc, orientation,
@@ -2311,6 +2314,7 @@ static void prv_sleep_verdict_test_init(void) {
   s_kalg_state = pbl_zalloc(pbl_kraepelin_state_size());
   pbl_kraepelin_init(s_kalg_state, nullptr, prv_stats_cb);
   s_num_captured_sleep_sessions = 0;
+  s_rest_expected = false;
   pbl_realtime_set(WALK_TEST_START_UTC);
 }
 
@@ -2367,5 +2371,169 @@ void test_kraepelin_algorithm__sleep_verdict_is_one_shot(void) {
   prv_feed_sleep_minutes(20, SLEEP_VERDICT_AWAKE_VMC, true);
   prv_feed_sleep_minutes(150, SLEEP_VERDICT_AWAKE_VMC, SLEEP_VERDICT_NONE);
   cl_assert(!prv_only_sleep_session());
+  prv_sleep_verdict_test_deinit();
+}
+
+// ---------------------------------------------------------------------------------------
+static int prv_num_sleep_sessions(void) {
+  int count = 0;
+  for (int i = 0; i < s_num_captured_sleep_sessions; i++) {
+    count += (s_captured_sleep_sessions[i].activity == PBL_KRAEPELIN_ACTIVITY_SLEEP);
+  }
+  return count;
+}
+
+static void prv_feed_awake(int num_minutes) {
+  prv_feed_sleep_minutes(num_minutes, SLEEP_VERDICT_AWAKE_VMC, false);
+}
+
+static void prv_feed_asleep(int num_minutes) {
+  prv_feed_sleep_minutes(num_minutes, SLEEP_VERDICT_ASLEEP_VMC, true);
+}
+
+// A nap is only registered when rest was expected: sitting still looks the same
+void test_kraepelin_algorithm__short_sleep_needs_rest_expected(void) {
+  prv_sleep_verdict_test_init();
+  prv_feed_awake(20);
+  prv_feed_asleep(25);
+  prv_feed_awake(30);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 0);
+  prv_sleep_verdict_test_deinit();
+
+  prv_sleep_verdict_test_init();
+  prv_feed_awake(20);
+  s_rest_expected = true;
+  prv_feed_asleep(25);
+  s_rest_expected = false;
+  prv_feed_awake(30);
+  const KAlgTestSleepSession *session = prv_only_sleep_session();
+  cl_assert(session);
+  cl_assert_equal_i(session->len_m, 25);
+  prv_sleep_verdict_test_deinit();
+
+  // Expected during less than half of it
+  prv_sleep_verdict_test_init();
+  prv_feed_awake(20);
+  prv_feed_asleep(20);
+  s_rest_expected = true;
+  prv_feed_asleep(10);
+  prv_feed_awake(30);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 0);
+  prv_sleep_verdict_test_deinit();
+}
+
+void test_kraepelin_algorithm__short_sleep_rejected(void) {
+  // Too short
+  prv_sleep_verdict_test_init();
+  s_rest_expected = true;
+  prv_feed_awake(20);
+  prv_feed_asleep(9);
+  prv_feed_awake(30);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 0);
+  prv_sleep_verdict_test_deinit();
+
+  // Too much movement
+  prv_sleep_verdict_test_init();
+  s_rest_expected = true;
+  prv_feed_awake(20);
+  prv_feed_sleep_minutes(25, SLEEP_VERDICT_AWAKE_VMC, true);
+  prv_feed_awake(30);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 0);
+  prv_sleep_verdict_test_deinit();
+}
+
+// Waking up twice at night. The short session in between counts once sleep follows it
+void test_kraepelin_algorithm__short_sleep_between_full_sessions(void) {
+  prv_sleep_verdict_test_init();
+  prv_feed_asleep(120);
+  prv_feed_awake(20);
+  prv_feed_asleep(25);
+  prv_feed_awake(20);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 1);
+  prv_feed_asleep(90);
+  prv_feed_awake(30);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 3);
+
+  // In order, as expected when logging them
+  const KAlgTestSleepSession *previous = nullptr;
+  for (int i = 0; i < s_num_captured_sleep_sessions; i++) {
+    const KAlgTestSleepSession *session = &s_captured_sleep_sessions[i];
+    if (session->activity == PBL_KRAEPELIN_ACTIVITY_SLEEP) {
+      cl_assert(!previous || (session->start_utc > previous->start_utc));
+      previous = session;
+    }
+  }
+  prv_sleep_verdict_test_deinit();
+}
+
+// Resting after waking up in the morning is not sleep
+void test_kraepelin_algorithm__short_sleep_after_waking_rejected(void) {
+  prv_sleep_verdict_test_init();
+  prv_feed_asleep(120);
+  prv_feed_awake(20);
+  prv_feed_asleep(25);
+  prv_feed_awake(60);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 1);
+  // Too late to be the same night
+  prv_feed_asleep(90);
+  prv_feed_awake(30);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 2);
+  prv_sleep_verdict_test_deinit();
+}
+
+// ---------------------------------------------------------------------------------------
+// Sleep in progress ends at the last minute seen, unless the clock went back to before that
+void test_kraepelin_algorithm__sleep_ended_on_time_jump(void) {
+  prv_sleep_verdict_test_init();
+  s_rest_expected = true;
+  prv_feed_awake(20);
+  prv_feed_asleep(40);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 0);
+  pbl_realtime_set(pbl_realtime() + PBL_SEC_PER_HOUR);
+  prv_feed_awake(1);
+  const KAlgTestSleepSession *session = prv_only_sleep_session();
+  cl_assert(session);
+  cl_assert_equal_i(session->len_m, 40);
+  prv_sleep_verdict_test_deinit();
+
+  prv_sleep_verdict_test_init();
+  s_rest_expected = true;
+  prv_feed_awake(20);
+  prv_feed_asleep(40);
+  pbl_realtime_set(pbl_realtime() - PBL_SEC_PER_HOUR);
+  prv_feed_awake(1);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 0);
+  prv_sleep_verdict_test_deinit();
+
+  // Sleep registered as ongoing is deleted as well
+  prv_sleep_verdict_test_init();
+  prv_feed_asleep(120);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 1);
+  pbl_realtime_set(pbl_realtime() - PBL_SEC_PER_HOUR);
+  prv_feed_awake(1);
+  cl_assert_equal_i(s_num_captured_sleep_sessions, 0);
+  prv_sleep_verdict_test_deinit();
+
+  // A small correction keeps it
+  prv_sleep_verdict_test_init();
+  prv_feed_asleep(120);
+  pbl_realtime_set(pbl_realtime() - (3 * PBL_SEC_PER_MIN));
+  prv_feed_awake(1);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 1);
+  prv_sleep_verdict_test_deinit();
+}
+
+// Starting a workout soon after waking up, before the wake is confirmed
+void test_kraepelin_algorithm__sleep_ended_by_workout(void) {
+  prv_sleep_verdict_test_init();
+  s_rest_expected = true;
+  prv_feed_awake(20);
+  prv_feed_asleep(40);
+  prv_feed_awake(8);
+  cl_assert_equal_i(prv_num_sleep_sessions(), 0);
+  pbl_kraepelin_enable_activity_tracking(s_kalg_state, false, prv_sleep_session_callback, nullptr);
+  const KAlgTestSleepSession *session = prv_only_sleep_session();
+  cl_assert(session);
+  cl_assert_equal_i(session->len_m, 40);
   prv_sleep_verdict_test_deinit();
 }
