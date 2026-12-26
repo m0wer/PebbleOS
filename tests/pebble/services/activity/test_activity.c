@@ -3306,3 +3306,106 @@ void test_activity__reboot_after_dst_end_keeps_today(void) {
   ASSERT_EQUAL_METRIC_HISTORY(ActivityMetricStepCount,
                               ((const uint32_t[ACTIVITY_HISTORY_DAYS]){1234, 0, 0, 0, 0, 0, 0}));
 }
+
+// ---------------------------------------------------------------------------------------
+static void prv_read_stored_sessions(ActivitySession *sessions) {
+  struct pbl_settings_file file;
+  cl_assert_equal_i(
+      pbl_settings_open(&file, ACTIVITY_SETTINGS_FILE_NAME, ACTIVITY_SETTINGS_FILE_LEN), 0);
+  ActivitySettingsKey key = ActivitySettingsKeyStoredActivities;
+  cl_assert_equal_i(pbl_settings_get(&file, &key, sizeof(key), sessions,
+                                     ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT * sizeof(*sessions)),
+                    0);
+  pbl_settings_close(&file);
+}
+
+// Sleep in progress is saved, and is a completed session after a reboot
+void test_activity__ongoing_sleep_survives_reboot(void) {
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+
+  ActivitySession sleep = {
+    .start_utc = pbl_realtime() - (90 * PBL_SEC_PER_MIN),
+    .length_min = 80,
+    .type = ActivitySessionType_Sleep,
+    .ongoing = true,
+  };
+  ActivitySession walk = {
+    .start_utc = pbl_realtime() - (30 * PBL_SEC_PER_MIN),
+    .length_min = 20,
+    .type = ActivitySessionType_Walk,
+    .ongoing = true,
+  };
+  activity_sessions_prv_add_activity_session(&sleep);
+  activity_sessions_prv_add_activity_session(&walk);
+  prv_feed_canned_accel_data(ACTIVITY_SETTINGS_UPDATE_MIN * PBL_SEC_PER_MIN, 0,
+                             ActivitySleepStateAwake);
+
+  ActivitySession stored[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT];
+  prv_read_stored_sessions(stored);
+  cl_assert_equal_i(stored[0].start_utc, sleep.start_utc);
+  cl_assert(stored[0].ongoing);
+
+  prv_activity_init_and_set_enabled(true);
+  uint32_t num_sessions = ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT;
+  ActivitySession sessions[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT];
+  cl_assert(activity_get_sessions(&num_sessions, sessions));
+  cl_assert_equal_i(num_sessions, 1);
+  cl_assert_equal_i(sessions[0].start_utc, sleep.start_utc);
+  cl_assert_equal_i(sessions[0].length_min, 80);
+  cl_assert(!sessions[0].ongoing);
+}
+
+// A rejected session must not come back after a reboot
+void test_activity__deleted_sleep_is_removed_from_storage(void) {
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+
+  ActivitySession sleep = {
+    .start_utc = pbl_realtime() - (90 * PBL_SEC_PER_MIN),
+    .length_min = 80,
+    .type = ActivitySessionType_Sleep,
+    .ongoing = true,
+  };
+  ActivitySession walk = {
+    .start_utc = pbl_realtime() - (30 * PBL_SEC_PER_MIN),
+    .length_min = 20,
+    .type = ActivitySessionType_Walk,
+  };
+  activity_sessions_prv_add_activity_session(&sleep);
+  activity_sessions_prv_add_activity_session(&walk);
+  prv_feed_canned_accel_data(ACTIVITY_SETTINGS_UPDATE_MIN * PBL_SEC_PER_MIN, 0,
+                             ActivitySleepStateAwake);
+  activity_sessions_prv_delete_activity_session(&sleep);
+  prv_feed_canned_accel_data(ACTIVITY_SETTINGS_UPDATE_MIN * PBL_SEC_PER_MIN, 0,
+                             ActivitySleepStateAwake);
+
+  ActivitySession stored[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT];
+  prv_read_stored_sessions(stored);
+  cl_assert_equal_i(stored[0].start_utc, walk.start_utc);
+  cl_assert_equal_i(stored[1].start_utc, 0);
+}
+
+// Older versions left a second copy of the last session behind when deleting another one
+void test_activity__duplicate_stored_sessions_are_dropped(void) {
+  ActivitySession stored[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT] = {};
+  stored[0] = (ActivitySession){
+    .start_utc = pbl_realtime() - (2 * PBL_SEC_PER_HOUR),
+    .length_min = 80,
+    .type = ActivitySessionType_Sleep,
+  };
+  stored[1] = stored[0];
+
+  struct pbl_settings_file file;
+  cl_assert_equal_i(
+      pbl_settings_open(&file, ACTIVITY_SETTINGS_FILE_NAME, ACTIVITY_SETTINGS_FILE_LEN), 0);
+  ActivitySettingsKey key = ActivitySettingsKeyStoredActivities;
+  cl_assert_equal_i(pbl_settings_set(&file, &key, sizeof(key), stored, sizeof(stored)), 0);
+  pbl_settings_close(&file);
+
+  prv_activity_init_and_set_enabled(true);
+  uint32_t num_sessions = ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT;
+  ActivitySession sessions[ACTIVITY_MAX_ACTIVITY_SESSIONS_COUNT];
+  cl_assert(activity_get_sessions(&num_sessions, sessions));
+  cl_assert_equal_i(num_sessions, 1);
+}

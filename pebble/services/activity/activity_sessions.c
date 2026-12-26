@@ -160,7 +160,8 @@ void activity_sessions_prv_add_activity_session(ActivitySession *session) {
   ActivityState *state = activity_private_state();
   pbl_mutex_lock(&state->mutex, PBL_FOREVER);
   {
-    if (!session->ongoing) {
+    // Ongoing sleep is saved as well, so that a reboot does not lose it
+    if (!session->ongoing || activity_sessions_prv_is_sleep_activity(session->type)) {
       state->need_activities_saved = true;
     }
 
@@ -194,6 +195,18 @@ unlock:
 }
 
 // ------------------------------------------------------------------------------------
+static void prv_remove_session_at(uint16_t idx) {
+  ActivityState *state = activity_private_state();
+  PBL_ASSERTN(idx < state->activity_sessions_count);
+
+  state->activity_sessions_count--;
+  memmove(&state->activity_sessions[idx], &state->activity_sessions[idx + 1],
+          (state->activity_sessions_count - idx) * sizeof(ActivitySession));
+  // Stored sessions are counted up to the first empty one
+  memset(&state->activity_sessions[state->activity_sessions_count], 0, sizeof(ActivitySession));
+}
+
+// ------------------------------------------------------------------------------------
 // Delete an ongoing activity. Called by the algorithm code when it decides that an activity
 // that was previously ongoing should not be registered after all.
 void activity_sessions_prv_delete_activity_session(ActivitySession *session) {
@@ -220,16 +233,12 @@ void activity_sessions_prv_delete_activity_session(ActivitySession *session) {
     PBL_ASSERT(stored_session->ongoing, "Only ongoing sessions can be deleted");
 
     // Remove this session
-    int num_to_move = state->activity_sessions_count - found_session_idx - 1;
-    PBL_ASSERTN(num_to_move >= 0);
-    if (num_to_move == 0) {
-      memset(&state->activity_sessions[found_session_idx], 0, sizeof(ActivitySession));
-    } else {
-      memmove(&state->activity_sessions[found_session_idx],
-              &state->activity_sessions[found_session_idx + 1],
-              num_to_move * sizeof(ActivitySession));
+    prv_remove_session_at(found_session_idx);
+
+    // Ongoing sleep may have been saved already
+    if (activity_sessions_prv_is_sleep_activity(session->type)) {
+      state->need_activities_saved = true;
     }
-    state->activity_sessions_count--;
   }
 unlock:
   pbl_mutex_unlock(&state->mutex);
@@ -649,6 +658,27 @@ void activity_sessions_prv_init(struct pbl_settings_file *file, time_t utc_now) 
       pbl_panic();
     }
     state->activity_sessions_count++;
+  }
+
+  // Deleting a session used to leave a second copy of the last one behind
+  for (uint16_t i = 1; i < state->activity_sessions_count; i++) {
+    for (uint16_t j = 0; j < i; j++) {
+      if (prv_activity_sessions_equal(&state->activity_sessions[i], &state->activity_sessions[j],
+                                      true /*any_sleep*/)) {
+        prv_remove_session_at(i--);
+        break;
+      }
+    }
+  }
+
+  // Sleep in progress at the last save ended there as far as we know
+  for (uint16_t i = 0; i < state->activity_sessions_count; i++) {
+    ActivitySession *stored = &state->activity_sessions[i];
+    if (stored->ongoing && activity_sessions_prv_is_sleep_activity(stored->type)) {
+      stored->ongoing = false;
+      state->sleep_sessions_modified = true;
+      state->need_activities_saved = true;
+    }
   }
 
   // Remove any activities that don't belong to "today" or that are ongoing
