@@ -103,6 +103,11 @@ PBL_SYSCALL(status_t, persist_write_bool, (VAL, const uint32_t, key), (VAL, cons
   LOCK_AND_GET_STORE(store);
   status_t result =
       status_from_errno(pbl_settings_set(store, &key, sizeof(key), &value, sizeof(value)));
+#ifdef CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
+  if (result >= 0) {
+    persist_service_store_did_change(store);
+  }
+#endif
   return (result >= 0) ? (status_t)sizeof(value) : result;
 }
 
@@ -110,6 +115,11 @@ PBL_SYSCALL(status_t, persist_write_int, (VAL, const uint32_t, key), (VAL, const
   LOCK_AND_GET_STORE(store);
   status_t result =
       status_from_errno(pbl_settings_set(store, &key, sizeof(key), &value, sizeof(value)));
+#ifdef CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
+  if (result >= 0) {
+    persist_service_store_did_change(store);
+  }
+#endif
   return (result >= 0) ? (status_t)sizeof(value) : result;
 }
 
@@ -119,6 +129,11 @@ PBL_SYSCALL(int, persist_write_data, (VAL, const uint32_t, key),
   LOCK_AND_GET_STORE(store);
   int result =
       status_from_errno(pbl_settings_set(store, &key, sizeof(key), buffer, restricted_size));
+#ifdef CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
+  if (result >= 0) {
+    persist_service_store_did_change(store);
+  }
+#endif
   return (result >= 0) ? (int)restricted_size : result;
 }
 
@@ -138,6 +153,11 @@ PBL_SYSCALL(status_t, persist_delete, (VAL, const uint32_t, key)) {
   status_t result;
   if (pbl_settings_exists(store, &key, sizeof(key))) {
     result = status_from_errno(pbl_settings_delete(store, &key, sizeof(key)));
+#ifdef CONFIG_SERVICE_PERSIST_BACKUP_ENDPOINT
+    if (result >= 0) {
+      persist_service_store_did_change(store);
+    }
+#endif
     if (result >= 0) {
       result = S_TRUE;
     }
