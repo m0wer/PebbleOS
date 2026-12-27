@@ -44,20 +44,15 @@ jobs:
   build-native:
     needs: changes-native
     if: needs.changes-native.outputs.should-build == 'true'
-    runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
+    runs-on: ${{ matrix.host == 'macos' && 'macos-15' || 'ubuntu-24.04' }}
+    container: ${{ matrix.host == 'linux' && 'ghcr.io/coredevices/pebbleos-docker:v18' || '' }}
 
     strategy:
       fail-fast: false
       matrix:
-        host: [linux, macos]
+        # Forks may never get a macOS runner, which would block their releases
+        host: ${{ fromJSON(github.repository == 'coredevices/PebbleOS' && '["linux", "macos"]' || '["linux"]') }}
         platform: [flint, emery, gabbro]
-        include:
-          - host: linux
-            os: ubuntu-24.04
-            container: ghcr.io/coredevices/pebbleos-docker:v18
-          - host: macos
-            os: macos-15
 
     steps:
       - name: Mark Github workspace as safe
